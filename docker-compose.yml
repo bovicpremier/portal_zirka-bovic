@@ -1,0 +1,53 @@
+# Production stack: PostgreSQL, API (serves the SPA), background worker, nightly backups.
+# Put a TLS-terminating reverse proxy (Caddy, nginx, a load balancer) in front of port 8000.
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: portal
+      POSTGRES_USER: portal
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U portal"]
+      interval: 10s
+
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: backend/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://portal:${POSTGRES_PASSWORD}@db:5432/portal
+      ENVIRONMENT: production
+      # Single process: live notifications use an in-process WebSocket hub.
+      # Before running several API processes or replicas, swap the hub for Redis pub/sub (see README).
+    volumes: [uploads:/app/backend/data/uploads]
+    ports: ["8000:8000"]
+    depends_on: { db: { condition: service_healthy } }
+
+  worker:
+    build: .
+    restart: unless-stopped
+    env_file: backend/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://portal:${POSTGRES_PASSWORD}@db:5432/portal
+      ENVIRONMENT: production
+    volumes: [uploads:/app/backend/data/uploads]
+    command: ["python", "-m", "app.worker"]
+    depends_on: { db: { condition: service_healthy } }
+
+  backup:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      RETENTION_DAYS: "14"
+    volumes: [./deploy/backup.sh:/backup.sh:ro, backups:/backups]
+    entrypoint: ["sh", "/backup.sh"]
+    depends_on: { db: { condition: service_healthy } }
+
+volumes:
+  pgdata:
+  uploads:
+  backups:

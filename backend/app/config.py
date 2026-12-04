@@ -1,0 +1,55 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=BASE_DIR / ".env", extra="ignore")
+
+    app_name: str = "Zirka & Bovic Workforce Portal"
+    environment: str = "development"  # development | production | test
+    secret_key: str = "change-me-in-production-please-use-a-64-char-random-string"
+    bcrypt_rounds: int = 12
+    access_token_minutes: int = 60 * 12
+    database_url: str = f"sqlite:///{(BASE_DIR / 'data' / 'portal.db').as_posix()}"
+    frontend_url: str = "http://localhost:5173"
+    cors_origins: str = "http://localhost:5173"
+
+    # File storage: "local" or "s3"
+    storage_backend: str = "local"
+    storage_local_path: str = str(BASE_DIR / "data" / "uploads")
+    s3_bucket: str = ""
+    s3_endpoint_url: str = ""
+    s3_region: str = ""
+    s3_access_key: str = ""
+    s3_secret_key: str = ""
+    max_upload_mb: int = 2048
+
+    # Email
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: bool = True
+    email_from_address: str = "no-reply@portal.local"
+    email_max_attempts: int = 5
+
+    # Worker
+    worker_interval_seconds: int = 30
+    reminder_hours_before_deadline: int = 24
+
+    # Bootstrap super admin (used by `python -m app.bootstrap`)
+    bootstrap_admin_email: str = ""
+    bootstrap_admin_password: str = ""
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
