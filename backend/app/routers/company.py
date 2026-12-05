@@ -149,8 +149,10 @@ class FeaturesIn(BaseModel):
 
 
 @router.put("/members/{membership_id}/features")
-def set_member_features(membership_id: int, body: FeaturesIn, ctx: CompanyContext = Depends(require_perm("users.manage"))):
-    """A company admin decides who gets the sales features (Prospects, AI helper, sending emails, weekly report)."""
+def set_member_features(membership_id: int, body: FeaturesIn, ctx: CompanyContext = Depends(get_company_context)):
+    """The super admin (portal owner) decides who gets the sales features (Prospects, AI helper, sending emails, weekly report)."""
+    if not ctx.user.is_super_admin:
+        raise HTTPException(403, "Only the portal owner can choose who gets sales features.")
     m = ctx.get_owned(Membership, membership_id, "Member")
     before, after = set(m.features or []), set(clean_features(body.features))
     m.features = sorted(after) or None

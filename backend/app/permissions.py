@@ -28,14 +28,14 @@ ALL_PERMISSIONS = {
     "announcements.create",
     "growth.manage",           # big pages, daily tasks and targets
     "audit.view",
-    # sales features: company admins have them; anyone else only if an admin grants them
+    # sales features: only people the super admin (portal owner) switches them on for
     "sales.use",               # Prospects page: pipeline, calls, notes, proposals
     "sales.ai",                # AI helper: find businesses, write outreach, website mockups
     "sales.email",             # send sales emails from the portal
     "sales.report",            # receive the weekly sales report
 }
 
-# What a company admin can switch on for each person (Prospects → Access).
+# What the super admin can switch on for each person (Admin → Sales access).
 GRANTABLE = {
     "sales.use": "Prospects",
     "sales.ai": "AI helper",
@@ -63,7 +63,7 @@ _MANAGER = _STAFF | {
 }
 
 ROLE_PERMISSIONS: dict[Role, set[str]] = {
-    Role.company_admin: set(ALL_PERMISSIONS),
+    Role.company_admin: set(ALL_PERMISSIONS) - set(GRANTABLE),  # sales features are granted per person
     Role.manager: _MANAGER,
     Role.social_media_manager: set(_STAFF),
     Role.video_editor: set(_STAFF),

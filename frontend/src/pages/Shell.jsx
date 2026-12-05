@@ -149,6 +149,7 @@ export default function Shell({ admin = false }) {
             <NavLink to="/admin/protection"><Icon name="lock" />Portal protection</NavLink>
             <NavLink to="/admin/audit"><Icon name="shield" />Audit log</NavLink>
             <NavLink to="/admin/emails"><Icon name="send" />Email delivery</NavLink>
+            <NavLink to="/admin/access"><Icon name="lock" />Sales access</NavLink>
             <NavLink to="/admin/system"><Icon name="settings" />System</NavLink>
           </nav>
         ) : (

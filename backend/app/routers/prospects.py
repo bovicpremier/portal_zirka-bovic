@@ -166,7 +166,7 @@ def needs(*perms: str):
     def checker(ctx: CompanyContext = Depends(get_company_context)) -> CompanyContext:
         for perm in perms:
             if not ctx.can(perm):
-                raise HTTPException(403, f"You don't have access to {FEATURE_NAMES.get(perm, perm)}. Ask your admin to switch it on for you.")
+                raise HTTPException(403, f"You don't have access to {FEATURE_NAMES.get(perm, perm)}. Ask the portal owner to switch it on for you.")
         return ctx
     return checker
 

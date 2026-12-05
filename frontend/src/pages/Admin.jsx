@@ -6,13 +6,14 @@ import { Avatar, Card, Empty, Field, Icon, Loading, Modal, PageHead, Segmented, 
 import { AuditTable } from "./Reports";
 import { refreshSeason } from "../season";
 import { WsMark } from "./Shell";
+import { AccessTable } from "./SalesTools";
 
 export default function Admin() {
   const { user } = useSession();
   const loc = useLocation();
   if (!user.is_super_admin) return <Empty title="Super administrator access required" />;
   const section = loc.pathname.split("/")[2] || "";
-  return { "": <Overview />, companies: <Companies />, users: <Users />, protection: <Protection />, audit: <AuditAll />, emails: <Emails />, system: <System /> }[section] || <Overview />;
+  return { "": <Overview />, companies: <Companies />, users: <Users />, protection: <Protection />, audit: <AuditAll />, emails: <Emails />, system: <System />, access: <SalesAccess /> }[section] || <Overview />;
 }
 
 function Overview() {
@@ -361,6 +362,20 @@ function Integrations() {
         </div>
       )}
     </Card>
+  );
+}
+
+function SalesAccess() {
+  const { data, loading } = useAsync(() => api("/admin/companies"), []);
+  return (
+    <>
+      <PageHead eyebrow="Organisation" title="Sales access" sub="You choose who can use Prospects, the AI helper, sending emails and the weekly report. Nobody has them unless you switch them on, not even company admins." />
+      {loading && !data ? <Card><Loading /></Card> : (data || []).filter((c) => c.is_active !== false).map((c) => (
+        <Card key={c.id} title={c.name} style={{ marginBottom: 16 }}>
+          <AccessTable cid={c.id} />
+        </Card>
+      ))}
+    </>
   );
 }
 

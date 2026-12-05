@@ -235,26 +235,29 @@ def test_sending_sales_emails_and_unsubscribe(client, world, auth, db, monkeypat
     assert client.get(f"{base}/{p['id']}", headers=smm).json()["email_opt_out"] is True
 
 
-def test_admin_decides_who_gets_sales_features(client, world, auth, db):
+def test_only_the_owner_decides_who_gets_sales_features(client, world, auth, db):
     zid = world["companies"]["zirka"].id
     base = f"/api/companies/{zid}/prospects"
-    editor, admin, mgr = auth("z_editor"), auth("z_admin"), auth("z_manager")
+    editor, admin, mgr, owner = auth("z_editor"), auth("z_admin"), auth("z_manager"), auth("super")
     # without a grant: no Prospects at all, and no follow-ups on My day
     r = client.get(base, headers=editor)
-    assert r.status_code == 403 and "Ask your admin" in r.json()["detail"]
+    assert r.status_code == 403 and "portal owner" in r.json()["detail"]
     assert client.get(f"/api/companies/{zid}/growth/today", headers=editor).json()["follow_ups"] == []
-    # company admins have everything without a grant
-    assert client.get(base, headers=admin).status_code == 200
+    # company admins need a grant too; the owner (super admin) has everything
+    assert client.get(base, headers=admin).status_code == 403
     me = client.get("/api/auth/me", headers=admin).json()
     ws = next(w for w in me["workspaces"] if w["company"]["id"] == zid)
-    assert {"sales.use", "sales.ai", "sales.email"} <= set(ws["permissions"])
+    assert not {"sales.use", "sales.ai", "sales.email"} & set(ws["permissions"]) and "users.manage" in ws["permissions"]
+    assert client.get(base, headers=owner).status_code == 200
 
-    members = client.get(f"/api/companies/{zid}/members", headers=admin).json()
+    members = client.get(f"/api/companies/{zid}/members", headers=owner).json()
     ed = next(m for m in members if m["user"]["id"] == world["users"]["z_editor"].id)
     url = f"/api/companies/{zid}/members/{ed['membership_id']}/features"
-    # managers can't hand out features; admins can. Sending emails brings the Prospects page with it.
+    # only the owner hands out features, not managers or company admins. Sending emails brings the Prospects page with it.
     assert client.put(url, headers=mgr, json={"features": ["sales.use"]}).status_code == 403
-    r = client.put(url, headers=admin, json={"features": ["sales.email", "not.a.feature"]})
+    r = client.put(url, headers=admin, json={"features": ["sales.use"]})
+    assert r.status_code == 403 and "portal owner" in r.json()["detail"]
+    r = client.put(url, headers=owner, json={"features": ["sales.email", "not.a.feature"]})
     assert r.json()["features"] == ["sales.email", "sales.use"]
     editor = auth("z_editor")
     p = client.post(base, headers=editor, json={"name": "Inman Park Pilates"})
@@ -263,5 +266,5 @@ def test_admin_decides_who_gets_sales_features(client, world, auth, db):
     r = client.post(f"{base}/{p.json()['id']}/draft", headers=editor, json={"channel": "call"})
     assert r.status_code == 403 and "AI helper" in r.json()["detail"]
     # taking it away works straight away
-    client.put(url, headers=admin, json={"features": []})
+    client.put(url, headers=owner, json={"features": []})
     assert client.get(base, headers=editor).status_code == 403

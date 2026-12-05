@@ -77,7 +77,7 @@ export default function Prospects() {
       <>
         <PageHead eyebrow="Sales" title="Prospects" />
         <Card><div className="locked"><span className="lk-ico"><Icon name="lock" size={22} /></span><h3 style={{ margin: 0 }}>Prospects is switched off for you</h3>
-          <p className="small muted" style={{ margin: 0, maxWidth: 420 }}>Your company admin chooses who works on sales. Ask them to give you access under Prospects → Who has access.</p></div></Card>
+          <p className="small muted" style={{ margin: 0, maxWidth: 420 }}>The portal owner chooses who works on sales. Ask them to give you access.</p></div></Card>
       </>
     );
   }
@@ -138,7 +138,7 @@ function ProspectsPage() {
           {manage && canAI && <button role="menuitem" onClick={() => setAuto(true)}><Icon name="refresh" size={15} />Automatic searches{s?.auto_searches ? ` (${s.auto_searches} on)` : ""}</button>}
           <button role="menuitem" onClick={() => setTool("packages")}><Icon name="layers" size={15} />Packages and prices</button>
           {can("sales.report") && <button role="menuitem" onClick={() => setTool("report")}><Icon name="chart" size={15} />Weekly report</button>}
-          {can("users.manage") && <button role="menuitem" onClick={() => setTool("access")}><Icon name="lock" size={15} />Who has access</button>}
+          {user?.is_super_admin && <button role="menuitem" onClick={() => setTool("access")}><Icon name="lock" size={15} />Who has access</button>}
         </MoreMenu></span>
       </PageHead>
 

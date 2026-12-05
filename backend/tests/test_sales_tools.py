@@ -101,7 +101,8 @@ def test_website_preview_is_sandboxed_and_tracks_the_first_view(client, world, a
     assert len(notes) == 1  # only the first view
     assert client.get("/api/preview/not-a-real-token-at-all").status_code == 404
     # staff without the AI helper can look but not make one
-    assert client.post(f"{base}/{p['id']}/mockup", headers=auth("z_admin")).status_code == 200  # admins have everything
+    assert client.post(f"{base}/{p['id']}/mockup", headers=auth("z_admin")).status_code == 403  # admins need a grant too
+    assert client.post(f"{base}/{p['id']}/mockup", headers=auth("super")).status_code == 200  # the owner has everything
     client.delete(f"{base}/{p['id']}/mockup", headers=smm)
     assert client.get(f"/api/preview/{token}").status_code == 404
 
@@ -148,7 +149,7 @@ def test_weekly_sales_report(client, world, auth, db, monkeypatch):
     today = sales.utcnow().date()
     d = client.get(f"{base}/report", headers=smm, params={"week": today.isoformat()}).json()
     assert d["new"] == 1 and d["contacts"] == 1 and d["team"][0]["name"] == "Sam Social"
-    assert "Zara Admin" in d["recipients"] and "Sam Social" in d["recipients"]  # admins + people given the report
+    assert sorted(d["recipients"]) == ["Mo Manager", "Sam Social"]  # only people given the report
     assert client.get(f"{base}/report", headers=auth("z_editor")).status_code == 403
     # the worker sends it once, on Monday
     monday = datetime(2026, 12, 7, 13, 0)

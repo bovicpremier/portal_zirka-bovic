@@ -121,7 +121,17 @@ const FEATURES = [
 ];
 
 export function AccessModal({ onClose }) {
-  const { cid } = useWorkspace();
+  const { cid, company } = useWorkspace();
+  return (
+    <Modal wide className="job-modal" title="Who can use sales features" icon="lock" onClose={onClose}
+      sub={`${company?.name || "This workspace"}: switch features on for the people you choose. They see the change the next time they open the page.`}
+      footer={<button className="btn primary" onClick={onClose}>Done</button>}>
+      <AccessTable cid={cid} />
+    </Modal>
+  );
+}
+
+export function AccessTable({ cid }) {
   const members = useAsync(() => api(`/companies/${cid}/members`), [cid]);
   const [rows, setRows] = useState(null);
   const [saving, setSaving] = useState(null);
@@ -140,24 +150,21 @@ export function AccessModal({ onClose }) {
   };
   const people = (rows || []).filter((m) => m.is_active);
   return (
-    <Modal wide className="job-modal" title="Who can use sales features" icon="lock" onClose={onClose}
-      sub="Switch features on for the people you choose. Company admins always have everything. Changes apply the next time they open the page."
-      footer={<button className="btn primary" onClick={onClose}>Done</button>}>
-      {!rows ? <Loading /> : (
+    <>
+      {!rows ? <Loading /> : !people.length ? <Empty title="No people in this workspace yet" /> : (
         <div className="access">
           <div className="access-head" aria-hidden><span>Person</span>{FEATURES.map((f) => <span key={f.key} title={f.hint}>{f.label}</span>)}</div>
           {people.map((m) => {
-            const admin = m.role === "company_admin";
             return (
               <div key={m.membership_id} className={`access-row ${saving === m.membership_id ? "saving" : ""}`}>
                 <span className="access-who"><Avatar user={m.user} /><span style={{ minWidth: 0 }}><b>{m.user.full_name}</b><small className="faint">{m.role_label}</small></span></span>
                 {FEATURES.map((f) => {
-                  const on = admin || (m.features || []).includes(f.key);
-                  const needsBase = (f.key === "sales.ai" || f.key === "sales.email") && !admin && !(m.features || []).includes("sales.use");
+                  const on = (m.features || []).includes(f.key);
+                  const needsBase = (f.key === "sales.ai" || f.key === "sales.email") && !(m.features || []).includes("sales.use");
                   return (
                     <span key={f.key} className="access-cell" data-label={f.label}>
                       <button className="switch" role="switch" aria-checked={on} aria-label={`${f.label} for ${m.user.full_name}`}
-                        disabled={admin || saving === m.membership_id} title={admin ? "Admins always have this" : needsBase ? "Also switches on Prospects" : f.hint}
+                        disabled={saving === m.membership_id} title={needsBase ? "Also switches on Prospects" : f.hint}
                         onClick={() => flip(m, f.key)} />
                     </span>
                   );
@@ -167,7 +174,7 @@ export function AccessModal({ onClose }) {
           })}
         </div>
       )}
-    </Modal>
+    </>
   );
 }
 
