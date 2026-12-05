@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     ai_model: str = "claude-opus-5-5"
     market_area: str = "Atlanta, Georgia"  # where the agency is based (used in outreach)
     search_region: str = "United States"  # where Claude looks for prospects
+    outreach_postal_address: str = ""  # required in every sales email (US CAN-SPAM law)
+    outreach_daily_limit: int = 40  # sales emails per workspace per day, to protect the sending domain
     ai_searches_per_pass: int = 1  # automatic searches the worker runs per pass (each takes 1-2 minutes)
 
     # Worker

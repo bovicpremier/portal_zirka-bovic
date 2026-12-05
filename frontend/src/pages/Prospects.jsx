@@ -54,6 +54,7 @@ function Flags({ p }) {
     <span className="pf-flags">
       {!p.has_website && <span className="pflag warn"><Icon name="globe" size={11} />No website</span>}
       {!p.has_social && <span className="pflag warn"><Icon name="camera" size={11} />No social</span>}
+      {p.email_opt_out && <span className="pflag bad"><Icon name="ban" size={11} />No emails</span>}
       {p.need === "hiring" && <span className="pflag hire"><Icon name="users" size={11} />Hiring</span>}
       {p.rating ? <span className="pflag"><Icon name="star" size={11} />{p.rating}{p.reviews ? ` (${p.reviews})` : ""}</span> : null}
     </span>
@@ -76,6 +77,7 @@ export default function Prospects() {
   const [q, setQ] = useState("");
   const [mine, setMine] = usePref("prospects.mine", "0");
   const [dueOnly, setDueOnly] = useState(false);
+  const [mailOnly, setMailOnly] = useState(false);
   const day = localDay();
   const list = useAsync(() => api(`/companies/${cid}/prospects`, { params: { day } }), [cid]);
   const sum = useAsync(() => api(`/companies/${cid}/prospects/summary`, { params: { day } }), [cid]);
@@ -89,7 +91,7 @@ export default function Prospects() {
   const open = (id) => setSp((s) => { const n = new URLSearchParams(s); if (id) n.set("open", id); else n.delete("open"); return n; });
 
   const needle = q.trim().toLowerCase();
-  const rows = (list.data || []).filter((p) => (mine !== "1" || p.owner?.id === user?.id) && (!dueOnly || p.follow_up_due)
+  const rows = (list.data || []).filter((p) => (mine !== "1" || p.owner?.id === user?.id) && (!dueOnly || p.follow_up_due) && (!mailOnly || p.email_ready)
     && (!needle || `${p.name} ${p.category || ""} ${p.area || ""} ${p.phone || ""}`.toLowerCase().includes(needle)));
 
   const move = async (p, stage) => {
@@ -100,6 +102,7 @@ export default function Prospects() {
   };
 
   const s = sum.data;
+  const readyCount = (list.data || []).filter((p) => p.email_ready).length;
   const tiles = s ? [
     { label: "Follow-ups due", value: s.my_due, suffix: s.due !== s.my_due ? ` mine · ${s.due} all` : "", hint: "Today or overdue", icon: "clock", tone: s.my_due ? "warn" : "ok", on: dueOnly, click: () => setDueOnly((v) => !v) },
     { label: "Contacts this week", value: s.week.contacts, suffix: "", hint: `${s.week.my_contacts} by you · calls, visits, messages`, icon: "phone", tone: "brand" },
@@ -131,6 +134,9 @@ export default function Prospects() {
         <div className="chips">
           <button className={`chip ${mine === "1" ? "on" : ""}`} onClick={() => setMine(mine === "1" ? "0" : "1")}>Mine</button>
           <button className={`chip ${dueOnly ? "on" : ""}`} onClick={() => setDueOnly((v) => !v)}>Follow-ups due</button>
+          <button className={`chip ${mailOnly ? "on" : ""}`} onClick={() => setMailOnly((v) => !v)} title="Have an email address, and are new or due a follow-up">
+            <Icon name="mail" size={13} />&nbsp;Ready to email{readyCount ? ` (${readyCount})` : ""}
+          </button>
         </div>
         <div className="grow" />
         <div className="layout-toggle" role="group" aria-label="Layout">
@@ -244,8 +250,9 @@ function ProspectDetail({ id, manage, onClose, onChanged, onEdit }) {
   const [askLost, setAskLost] = useState(false);
   const [lostReason, setLostReason] = useState("");
   const [del, setDel] = useState(false);
+  const [compose, setCompose] = useState(null);
   const [run, busy] = useAction();
-  useEffect(() => { setKind(null); setNote(""); }, [id]);
+  useEffect(() => { setKind(null); setNote(""); setCompose(null); }, [id]);
   const changed = () => { reload(); onChanged(); };
 
   const log = async () => {
@@ -287,6 +294,7 @@ function ProspectDetail({ id, manage, onClose, onChanged, onEdit }) {
                 <div className="pd-actions">
                   {ACTIONS.map((a) => <button key={a.kind} className={`pd-act ${kind === a.kind ? "on" : ""}`} onClick={() => setKind(kind === a.kind ? null : a.kind)} aria-pressed={kind === a.kind}><Icon name={a.icon} size={17} />{a.label}</button>)}
                 </div>
+                {!compose && !p.email_opt_out && <button className="btn sm send-mail-btn" onClick={() => setCompose({ subject: "", body: "" })}><Icon name="send" size={14} />Write and send an email</button>}
                 {kind && (
                   <div className="pd-log swing-in">
                     <textarea className="textarea short" value={note} onChange={(e) => setNote(e.target.value)} autoFocus
@@ -306,7 +314,8 @@ function ProspectDetail({ id, manage, onClose, onChanged, onEdit }) {
                 )}
               </section>
 
-              <ClaudeWriter id={id} />
+              {compose && <EmailComposer p={p} draft={compose} onCancel={() => setCompose(null)} onSent={() => { setCompose(null); changed(); }} />}
+              <ClaudeWriter id={id} onSend={p.email_opt_out ? null : (d) => setCompose(d)} />
 
               <section className="jd-block">
                 <div className="jd-block-title">History</div>
@@ -367,7 +376,7 @@ function ProspectDetail({ id, manage, onClose, onChanged, onEdit }) {
   );
 }
 
-function ClaudeWriter({ id }) {
+function ClaudeWriter({ id, onSend }) {
   const { cid } = useWorkspace();
   const toast = useToast();
   const [channel, setChannel] = useState(null);
@@ -401,10 +410,55 @@ function ClaudeWriter({ id }) {
           <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
             <button className="btn sm ghost" onClick={() => write(channel)}><Icon name="refresh" size={14} />Try again</button>
             <button className="btn sm" onClick={copy}><Icon name="copy" size={14} />Copy</button>
+            {onSend && ["email", "follow_up"].includes(channel) && (
+              <button className="btn sm primary" onClick={() => { onSend({ subject: out.subject || "", body: out.message }); setOut(null); setChannel(null); }}><Icon name="send" size={14} />Edit and send</button>
+            )}
           </div>
           <div className="tiny faint">Check it before you send it: Claude can make mistakes.</div>
         </div>
       )}
+    </section>
+  );
+}
+
+// ------------------------------------------------------------------ send a sales email from the portal
+function EmailComposer({ p, draft, onCancel, onSent }) {
+  const { cid } = useWorkspace();
+  const toast = useToast();
+  const [to, setTo] = useState(p.email || "");
+  const [subject, setSubject] = useState(draft.subject);
+  const [body, setBody] = useState(draft.body);
+  const [days, setDays] = useState(3);
+  const [err, setErr] = useState(null);
+  const [sending, setSending] = useState(false);
+  const ok = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to.trim()) && subject.trim().length >= 3 && body.trim().length >= 20;
+  const send = async () => {
+    setSending(true); setErr(null);
+    try {
+      const r = await api(`/companies/${cid}/prospects/${p.id}/email`, { method: "POST", body: { to: to.trim(), subject: subject.trim(), body, follow_up_days: days } });
+      toast(r.mail_live ? `Email sent to ${to.trim()}` : "Saved, but not sent: email sending isn't set up on the server yet", r.mail_live ? undefined : "error");
+      onSent();
+    } catch (e) { setErr(e.message); }
+    finally { setSending(false); }
+  };
+  return (
+    <section className="jd-block composer swing-in">
+      <div className="jd-block-title"><Icon name="send" size={14} />Email {p.name}</div>
+      <div className="form-grid">
+        <Field label="To" className="full"><input className="input" type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="owner@business.com" /></Field>
+        <Field label="Subject" className="full"><input className="input" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={200} /></Field>
+        <Field label="Message" className="full" help="Your business address and an unsubscribe link are added at the bottom. Replies go to your own email.">
+          <textarea className="textarea" rows={10} value={body} onChange={(e) => setBody(e.target.value)} />
+        </Field>
+        <div className="field full"><span>Follow up</span>
+          <div className="chips">{[[3, "In 3 days"], [7, "Next week"], [14, "In 2 weeks"], [0, "No follow-up"]].map(([n, l]) => <button key={n} type="button" className={`chip ${days === n ? "on" : ""}`} onClick={() => setDays(n)}>{l}</button>)}</div>
+        </div>
+      </div>
+      {err && <div className="claude-err" style={{ marginTop: 10 }}><Icon name="alert" size={15} />{err}</div>}
+      <div className="row" style={{ gap: 8, justifyContent: "flex-end", marginTop: 12 }}>
+        <button className="btn" onClick={onCancel} disabled={sending}>Cancel</button>
+        <button className="btn primary" onClick={send} disabled={!ok || sending}>{sending ? <span className="spinner sm" /> : <Icon name="send" size={15} />}Send email</button>
+      </div>
     </section>
   );
 }

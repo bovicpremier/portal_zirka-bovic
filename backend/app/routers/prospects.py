@@ -10,18 +10,23 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Form, HTTPException
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from .. import serializers as ser
 from ..deps import CompanyContext, get_company_context, require_perm
 from ..config import get_settings
 from ..models import Membership, Prospect, ProspectActivity, utcnow
-from ..models import LeadSearch
-from ..services import ai, audit, leads
+from ..db import get_db
+from ..models import Company, EmailOutbox, LeadSearch
+from ..services import ai, audit, leads, outreach
 
 router = APIRouter(prefix="/api/companies/{company_id}/prospects", tags=["prospects"])
+public_router = APIRouter(prefix="/api/unsubscribe", tags=["prospects"])  # no sign-in: the link in sales emails
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 STAGES = ("found", "contacted", "meeting", "proposal", "won", "lost")
 OPEN_STAGES = ("found", "contacted", "meeting", "proposal")
@@ -79,6 +84,21 @@ class ProspectIn(BaseModel):
     @classmethod
     def _strip(cls, v):
         return (v.strip() or None) if v is not None else None
+
+
+class EmailIn(BaseModel):
+    to: str | None = Field(default=None, max_length=200)
+    subject: str = Field(min_length=3, max_length=200)
+    body: str = Field(min_length=20, max_length=6000)
+    follow_up_days: int = Field(default=3, ge=0, le=30)
+
+    @field_validator("to")
+    @classmethod
+    def _to(cls, v):
+        v = (v or "").strip()
+        if v and not EMAIL_RE.match(v):
+            raise ValueError("That doesn't look like an email address")
+        return v or None
 
 
 class ActivityIn(BaseModel):
@@ -177,7 +197,9 @@ def _out(p: Prospect, today: date | None = None) -> dict:
         "source": p.source, "need": p.need, "stage": p.stage, "value": p.value, "owner": ser.user_brief(p.owner) if p.owner_id else None,
         "next_follow_up": p.next_follow_up.isoformat() if p.next_follow_up else None,
         "follow_up_due": bool(p.next_follow_up and p.next_follow_up <= t and p.stage in OPEN_STAGES),
-        "last_contacted_at": p.last_contacted_at, "notes": p.notes, "lost_reason": p.lost_reason,
+        "last_contacted_at": p.last_contacted_at, "notes": p.notes, "email_opt_out": p.email_opt_out,
+        "email_ready": bool(p.email and not p.email_opt_out and p.stage in OPEN_STAGES
+                            and (p.last_contacted_at is None or (p.next_follow_up and p.next_follow_up <= t))), "lost_reason": p.lost_reason,
         "created_at": p.created_at, "updated_at": p.updated_at,
     }
 
@@ -248,6 +270,10 @@ def summary(day: date | None = None, ctx: CompanyContext = Depends(get_company_c
         },
         "ai": ai.enabled(),
         "market": get_settings().search_region,
+        "email": {
+            "live": bool(get_settings().smtp_host), "address": bool(get_settings().outreach_postal_address.strip()),
+            "sent_today": _sent_today(ctx), "limit": get_settings().outreach_daily_limit,
+        },
         "auto_searches": ctx.db.scalar(select(func.count()).where(LeadSearch.company_id == ctx.company_id, LeadSearch.is_active.is_(True))),
     }
 
@@ -396,6 +422,96 @@ def log_activity(prospect_id: int, body: ActivityIn, ctx: CompanyContext = Depen
         p.next_follow_up = body.next_follow_up
     ctx.db.commit()
     return get_prospect(prospect_id, ctx)
+
+
+# ------------------------------------------------------------------ sending sales emails
+def _sent_today(ctx: CompanyContext) -> int:
+    start = datetime.combine(_today(), datetime.min.time())
+    return ctx.db.scalar(select(func.count()).where(EmailOutbox.company_id == ctx.company_id, EmailOutbox.unsubscribe_url.is_not(None),
+                                                    EmailOutbox.created_at >= start)) or 0
+
+
+@router.post("/{prospect_id}/email")
+def send_email(prospect_id: int, body: EmailIn, ctx: CompanyContext = Depends(get_company_context)):
+    """Send one sales email (written or checked by a person) from the portal, log it and set a follow-up."""
+    st = get_settings()
+    p = ctx.get_owned(Prospect, prospect_id, "Prospect")
+    if p.email_opt_out:
+        raise HTTPException(409, f"{p.name} asked not to be emailed. Call or visit instead.")
+    to = body.to or p.email
+    if not to:
+        raise HTTPException(400, "Add their email address first.")
+    address = st.outreach_postal_address.strip()
+    if not address:
+        raise HTTPException(400, "Sales emails need your business mailing address (US law). An admin needs to add "
+                                 "OUTREACH_POSTAL_ADDRESS to backend/.env and restart the server.")
+    if _sent_today(ctx) >= st.outreach_daily_limit:
+        raise HTTPException(400, f"That's {st.outreach_daily_limit} sales emails today, the daily limit that keeps your "
+                                 "emails out of spam folders. Call or DM the rest, or send tomorrow.")
+    recent = datetime.combine(_today(), datetime.min.time())
+    if ctx.db.scalar(select(func.count()).where(ProspectActivity.prospect_id == p.id, ProspectActivity.kind == "email",
+                                                ProspectActivity.created_at >= recent, ProspectActivity.note.like("Sent from the portal%"))):
+        raise HTTPException(409, f"{p.name} was already emailed today. Give them a few days before following up.")
+    if not p.email:
+        p.email = to
+    unsub = outreach.unsubscribe_url(p.id)
+    html, text = outreach.build(body.body, ctx.company.name, ctx.user.full_name, address, unsub)
+    ctx.db.add(EmailOutbox(company_id=ctx.company_id, to_email=to, subject=body.subject.strip(), html=html, text=text,
+                           reply_to=ctx.user.email, unsubscribe_url=unsub))
+    ctx.db.add(ProspectActivity(company_id=ctx.company_id, prospect_id=p.id, user_id=ctx.user.id, kind="email",
+                                note=f"Sent from the portal to {to}: \"{body.subject.strip()}\""))
+    p.last_contacted_at = utcnow()
+    if p.owner_id is None:
+        p.owner_id = ctx.user.id
+    if p.stage == "found":
+        _set_stage(ctx, p, "contacted")
+    p.next_follow_up = _today() + timedelta(days=body.follow_up_days) if body.follow_up_days else None
+    audit.record_ctx(ctx, "prospect.email", "prospect", p.id, f"Sales email to {p.name}: {body.subject.strip()}")
+    ctx.db.commit()
+    return {**get_prospect(prospect_id, ctx), "mail_live": bool(st.smtp_host)}
+
+
+def _page(title: str, text: str, form: str = "") -> HTMLResponse:
+    return HTMLResponse(
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        f'<meta name="robots" content="noindex"><title>{title}</title></head>'
+        '<body style="margin:0;background:#f5f6f8;font-family:Arial,Helvetica,sans-serif;color:#1f2328">'
+        '<div style="max-width:440px;margin:12vh auto;padding:28px 24px;background:#fff;border-radius:14px;box-shadow:0 2px 14px rgba(0,0,0,.07)">'
+        f'<h1 style="font-size:20px;margin:0 0 10px">{title}</h1><p style="margin:0;line-height:1.55;color:#4b5563">{text}</p>{form}</div></body></html>')
+
+
+def _unsub_target(db: Session, prospect_id: int, sig: str) -> Prospect:
+    p = db.get(Prospect, prospect_id) if outreach.check_sig(prospect_id, sig) else None
+    if not p:
+        raise HTTPException(404, "This unsubscribe link isn't valid.")
+    return p
+
+
+@public_router.get("/{prospect_id}/{sig}", response_class=HTMLResponse)
+def unsubscribe_page(prospect_id: int, sig: str, db: Session = Depends(get_db)):
+    # A button, not an instant opt-out: email security scanners open links on their own.
+    p = _unsub_target(db, prospect_id, sig)
+    company = db.get(Company, p.company_id)
+    if p.email_opt_out:
+        return _page("You're unsubscribed", f"{company.name} won't email you again.")
+    return _page("Unsubscribe", f"Stop sales emails from {company.name} to {p.name}?",
+                 '<form method="post" style="margin-top:20px"><input type="hidden" name="confirm" value="1">'
+                 '<button style="font:inherit;font-weight:600;padding:10px 18px;border:0;border-radius:9px;background:#1f2328;color:#fff;cursor:pointer">'
+                 'Unsubscribe</button></form>')
+
+
+@public_router.post("/{prospect_id}/{sig}", response_class=HTMLResponse)
+def unsubscribe(prospect_id: int, sig: str, db: Session = Depends(get_db), confirm: str | None = Form(default=None)):
+    """Also the one-click unsubscribe that Gmail and Yahoo call (List-Unsubscribe-Post)."""
+    p = _unsub_target(db, prospect_id, sig)
+    company = db.get(Company, p.company_id)
+    if not p.email_opt_out:
+        p.email_opt_out, p.opted_out_at = True, utcnow()
+        db.add(ProspectActivity(company_id=p.company_id, prospect_id=p.id, kind="note", note="Unsubscribed from our emails. Don't email again."))
+        audit.record(db, "prospect.unsubscribed", actor_id=None, company_id=p.company_id, entity_type="prospect", entity_id=p.id,
+                     summary=f"{p.name} unsubscribed from sales emails")
+        db.commit()
+    return _page("You're unsubscribed", f"{company.name} won't email you again. Sorry for the bother.")
 
 
 # ------------------------------------------------------------------ Claude helper

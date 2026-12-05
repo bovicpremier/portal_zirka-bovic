@@ -461,6 +461,9 @@ class EmailOutbox(Base):
     to_email: Mapped[str] = mapped_column(String(255))
     subject: Mapped[str] = mapped_column(String(255))
     html: Mapped[str] = mapped_column(Text)
+    text: Mapped[str | None] = mapped_column(Text)  # plain-text version (outreach emails)
+    reply_to: Mapped[str | None] = mapped_column(String(255))
+    unsubscribe_url: Mapped[str | None] = mapped_column(String(500))
     status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # pending|sent|failed
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     last_error: Mapped[str | None] = mapped_column(Text)
@@ -634,6 +637,8 @@ class Prospect(Base):
     last_contacted_at: Mapped[datetime | None] = mapped_column(DateTime)
     notes: Mapped[str | None] = mapped_column(Text)
     lost_reason: Mapped[str | None] = mapped_column(String(300))
+    email_opt_out: Mapped[bool] = mapped_column(Boolean, default=False)  # asked us to stop emailing
+    opted_out_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)

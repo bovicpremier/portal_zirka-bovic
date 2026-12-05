@@ -65,7 +65,7 @@ async def unhandled(request: Request, exc: Exception):
     return JSONResponse({"detail": "An unexpected error occurred. It has been logged."}, status_code=500)
 
 
-for r in (auth.router, avatars.router, site.router, admin.router, company.router, agreement.router, jobs.router, projects.router, communication.router, performance.router, reports.router, growth.router, prospects.router):
+for r in (auth.router, avatars.router, site.router, admin.router, company.router, agreement.router, jobs.router, projects.router, communication.router, performance.router, reports.router, growth.router, prospects.router, prospects.public_router):
     app.include_router(r)
 
 

@@ -164,3 +164,50 @@ def test_automatic_searches_across_the_us(client, world, auth, db, monkeypatch):
     imp = client.post(f"{base}/import", headers=smm, json={"need": "social", "items": [{k: v for k, v in res[0].items() if k != "duplicate"}]}).json()
     assert imp["added"][0]["need"] == "social"
     assert client.get(f"{base}/searches", headers=mgr).json()["searches"][0]["total_added"] == 2
+
+
+def test_sending_sales_emails_and_unsubscribe(client, world, auth, db, monkeypatch):
+    from sqlalchemy import select
+    from app.config import get_settings
+    from app.models import EmailOutbox, Prospect
+    from app.services import outreach
+
+    zid = world["companies"]["zirka"].id
+    smm = auth("z_smm")
+    base = f"/api/companies/{zid}/prospects"
+    p = client.post(base, headers=smm, json={"name": "Midtown Bakery", "category": "Bakery"}).json()
+    mail = {"subject": "A free website mockup for Midtown Bakery", "body": "Hi there,\n\nWe make websites for local bakeries.\n\nLena", "follow_up_days": 3}
+
+    # no address yet, then no business mailing address set: refused with a clear reason
+    assert "email address" in client.post(f"{base}/{p['id']}/email", headers=smm, json=mail).json()["detail"]
+    assert client.post(f"{base}/{p['id']}/email", headers=smm, json={**mail, "to": "not-an-email"}).status_code == 422
+    r = client.post(f"{base}/{p['id']}/email", headers=smm, json={**mail, "to": "owner@midtownbakery.com"})
+    assert r.status_code == 400 and "OUTREACH_POSTAL_ADDRESS" in r.json()["detail"]
+
+    monkeypatch.setattr(get_settings(), "outreach_postal_address", "123 Peachtree St, Atlanta, GA 30303")
+    r = client.post(f"{base}/{p['id']}/email", headers=smm, json={**mail, "to": "owner@midtownbakery.com"})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["email"] == "owner@midtownbakery.com" and d["stage"] == "contacted" and d["next_follow_up"]
+    assert d["activities"][0]["kind"] == "stage" and any(a["kind"] == "email" for a in d["activities"])
+    row = db.scalars(select(EmailOutbox).where(EmailOutbox.to_email == "owner@midtownbakery.com")).one()
+    smm_user = world["users"]["z_smm"]
+    assert row.reply_to == smm_user.email and row.unsubscribe_url and "123 Peachtree St" in row.html and "Unsubscribe" in row.text
+    assert "<script" not in row.html
+    # once a day per business
+    assert client.post(f"{base}/{p['id']}/email", headers=smm, json=mail).status_code == 409
+    s = client.get(f"{base}/summary", headers=smm).json()
+    assert s["email"]["sent_today"] == 1 and s["email"]["address"] is True
+
+    # the unsubscribe link: a bad signature is refused; the page asks first, the button (or one-click POST) opts out
+    assert client.get(f"/api/unsubscribe/{p['id']}/bad").status_code == 404
+    url = outreach.unsubscribe_url(p["id"]).split("/api/", 1)[1]
+    assert "Unsubscribe" in client.get(f"/api/{url}").text
+    assert db.get(Prospect, p["id"]).email_opt_out is False
+    assert "won't email you again" in client.post(f"/api/{url}", data={"List-Unsubscribe": "One-Click"}).text
+    db.expire_all()
+    assert db.get(Prospect, p["id"]).email_opt_out is True
+    # and nobody can email them again
+    r = client.post(f"{base}/{p['id']}/email", headers=smm, json=mail)
+    assert r.status_code == 409 and "asked not to be emailed" in r.json()["detail"]
+    assert client.get(f"{base}/{p['id']}", headers=smm).json()["email_opt_out"] is True
