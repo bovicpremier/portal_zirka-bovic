@@ -31,7 +31,7 @@ from ..permissions import ROLE_LABELS
 from ..schemas import ClientIn, CompanyUpdate, DepartmentIn, EmailTemplateIn, InviteIn, MembershipUpdate, ProtectionEventIn
 from ..security import new_opaque_token
 from ..services import audit, email_templates
-from ..services.notify import enqueue_email
+from ..services.notify import absolute_url, enqueue_email
 from ..services.performance import DEFAULT_WEIGHTS, weights_for
 
 router = APIRouter(prefix="/api/companies/{company_id}", tags=["company"])
@@ -271,7 +271,7 @@ def reset_template(event: str, ctx: CompanyContext = Depends(require_perm("compa
 
 
 def _sample_ctx(ctx: CompanyContext) -> dict:
-    return {"company_name": ctx.company.name, "company_logo": ctx.company.logo_url, "brand_color": ctx.company.primary_color,
+    return {"company_name": ctx.company.name, "company_logo": absolute_url(ctx.company.logo_url), "brand_color": ctx.company.primary_color,
             "recipient_name": "Alex Morgan", "job_title": "Product launch teaser (30s)", "job_reference": "ZIR-00042",
             "job_description": "Cut a 30-second teaser from the supplied footage. Brand colours, captions on.",
             "priority": "High", "deadline": "Fri 12 Dec 2026, 17:00 UTC", "manager_name": ctx.user.full_name,

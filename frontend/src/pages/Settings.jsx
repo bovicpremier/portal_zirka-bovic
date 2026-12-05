@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, tokenStore } from "../api";
 import { useSession, useWorkspace } from "../session";
 import { Card, Field, Icon, Loading, Modal, PageHead, Tabs, useAction, useAsync } from "../ui";
+import { WsMark } from "./Shell";
 
 export default function Settings() {
   const { can } = useWorkspace();
@@ -121,7 +122,7 @@ function Workspace() {
       <Card title="Preview">
         <div style={{ borderRadius: 10, overflow: "hidden", border: "1px solid var(--line)" }}>
           <div style={{ background: f.primary_color, color: "#fff", padding: 14, display: "flex", alignItems: "center", gap: 10 }}>
-            <span className="ws-mark" style={{ background: f.accent_color, color: f.primary_color }}>{f.logo_url ? <img src={f.logo_url} alt="" /> : f.name[0]}</span>
+            <WsMark company={{ ...f, name: f.name || "?" }} />
             <div><b>{f.name}</b><div className="small" style={{ opacity: .7 }}>{f.tagline}</div></div>
           </div>
           <div style={{ padding: 14 }} className="stack">

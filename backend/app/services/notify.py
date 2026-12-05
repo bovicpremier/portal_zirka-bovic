@@ -14,6 +14,13 @@ from . import email_templates
 from .realtime import queue_push
 
 
+def absolute_url(url: str | None) -> str | None:
+    """Emails are read outside the portal, so site-relative asset paths (e.g. /logos/x.png) need the portal's origin."""
+    if url and url.startswith("/") and not url.startswith("//"):
+        return f"{get_settings().frontend_url.rstrip('/')}{url}"
+    return url
+
+
 def job_link(company_id: int, job_id: int) -> str:
     return f"{get_settings().frontend_url}/c/{company_id}/jobs/{job_id}"
 
@@ -41,7 +48,7 @@ def enqueue_email(db: Session, company: Company | None, to: User | str, event: s
     to_email = to.email if isinstance(to, User) else to
     full_ctx = {
         "company_name": company.name if company else get_settings().app_name,
-        "company_logo": company.logo_url if company else None,
+        "company_logo": absolute_url(company.logo_url) if company else None,
         "brand_color": company.primary_color if company else "#1F3A5F",
         "recipient_name": recipient_name or (to.full_name if isinstance(to, User) else ""),
         **ctx,

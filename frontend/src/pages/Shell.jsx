@@ -14,9 +14,9 @@ function readableInk(hex) {
 
 export function WsMark({ company }) {
   return (
-    <span className="ws-mark" style={{ background: company.accent_color, color: company.primary_color }}>
-      {company.logo_url ? <img src={company.logo_url} alt="" /> : company.name.replace(/[^A-Za-z]/g, "").slice(0, 1)}
-    </span>
+    company.logo_url
+      ? <span className="ws-mark has-logo"><img src={company.logo_url} alt="" /></span>
+      : <span className="ws-mark" style={{ background: company.accent_color, color: company.primary_color }}>{company.name.replace(/[^A-Za-z]/g, "").slice(0, 1)}</span>
   );
 }
 

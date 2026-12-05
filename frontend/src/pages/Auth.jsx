@@ -9,8 +9,8 @@ function Layout({ children }) {
     <div className="auth">
       <aside className="auth-art">
         <div className="auth-brands">
-          <div className="auth-brand"><span className="ws-mark" style={{ background: "#2BB3A3", color: "#0E3B43" }}>Z</span><div><b>ZIRKA</b><div className="small" style={{ opacity: .6 }}>Digital Solutions</div></div></div>
-          <div className="auth-brand"><span className="ws-mark" style={{ background: "#E4572E", color: "#2A1B3D" }}>B</span><div><b>BOVIC</b><div className="small" style={{ opacity: .6 }}>Creative production</div></div></div>
+          <div className="auth-logo"><img src="/logos/zirka-logo.png" alt="ZIRKA Digital Solutions" /></div>
+          <div className="auth-logo light"><img src="/logos/bovic-logo.png" alt="Bovic Premier Cleaning & Painting" /></div>
         </div>
         <div>
           <h2>Every assignment, review and approval — in one place.</h2>
@@ -18,7 +18,12 @@ function Layout({ children }) {
         </div>
         <div className="small" style={{ opacity: .45 }}>Secure access · Two-factor authentication · Audit-logged</div>
       </aside>
-      <main className="auth-form">{children}</main>
+      <main className="auth-form">
+        <div className="auth-mobile-brands" aria-hidden="true">
+          <img src="/logos/zirka-mark.png" alt="" /><img src="/logos/bovic-mark.png" alt="" />
+        </div>
+        {children}
+      </main>
     </div>
   );
 }
