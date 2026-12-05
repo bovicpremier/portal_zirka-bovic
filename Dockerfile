@@ -17,4 +17,4 @@ COPY --from=web /web/dist /app/frontend/dist
 RUN useradd --create-home portal && mkdir -p /app/backend/data && chown -R portal /app/backend/data
 USER portal
 EXPOSE 8000
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=*"]
+CMD ["sh", "-c", "alembic upgrade head && python -m app.bootstrap && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips=*"]
