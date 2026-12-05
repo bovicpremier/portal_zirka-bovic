@@ -855,3 +855,82 @@ table.data tbody tr:nth-child(n+8), .list > li:nth-child(n+8) { animation-delay:
 @media (prefers-reduced-motion: reduce) {
   [data-season="christmas"] .topbar::after { animation: none; }
 }
+
+/* =================== brand-derived palette ===================
+   Inside a workspace every neutral is lightly tinted with that company's
+   brand colour, and charts/selection use the brand + accent instead of
+   stock blue/orange. Status colours (ok / warn / bad) stay fixed so they
+   always mean the same thing. */
+.shell {
+  --bg: color-mix(in oklab, var(--brand) 3%, #F9F9F7);
+  --surface: #FFFFFF;
+  --surface-2: color-mix(in oklab, var(--brand) 3%, #FCFCFA);
+  --surface-sunken: color-mix(in oklab, var(--brand) 5%, #F2F2EE);
+  --line: color-mix(in oklab, var(--brand) 8%, #E8E7E2);
+  --line-strong: color-mix(in oklab, var(--brand) 16%, #D6D4CD);
+  --text: color-mix(in oklab, var(--brand) 22%, #14161A);
+  --text-2: color-mix(in oklab, var(--brand) 20%, #545862);
+  --text-3: color-mix(in oklab, var(--brand) 14%, #878A92);
+  --focus: color-mix(in oklab, var(--accent) 75%, var(--brand));
+  --brand-soft: color-mix(in oklab, var(--brand) 9%, #FFFFFF);
+  --accent-soft: color-mix(in oklab, var(--accent) 14%, #FFFFFF);
+  --accent-ink: color-mix(in oklab, var(--accent) 70%, #000);
+  --series-1: color-mix(in oklab, var(--brand) 82%, #FFFFFF);
+  --series-2: var(--accent);
+  --series-3: color-mix(in oklab, var(--accent) 45%, var(--brand));
+  --grid: color-mix(in oklab, var(--brand) 8%, #ECEBE6);
+  --shadow-1: 0 1px 2px color-mix(in oklab, var(--brand) 10%, rgba(20,20,30,.06));
+  --shadow-2: 0 12px 32px -12px color-mix(in oklab, var(--brand) 35%, rgba(20,20,30,.3)), 0 2px 6px rgba(20,20,30,.06);
+  background: var(--bg);
+}
+:root[data-theme="dark"] .shell {
+  --bg: color-mix(in oklab, var(--brand) 22%, #0E0F12);
+  --surface: color-mix(in oklab, var(--brand) 16%, #16181C);
+  --surface-2: color-mix(in oklab, var(--brand) 18%, #1B1D22);
+  --surface-sunken: color-mix(in oklab, var(--brand) 22%, #111215);
+  --line: color-mix(in oklab, var(--brand) 26%, #282B31);
+  --line-strong: color-mix(in oklab, var(--brand) 30%, #373B42);
+  --text: #EEF0F2;
+  --text-2: color-mix(in oklab, var(--brand) 12%, #AAAEB6);
+  --text-3: color-mix(in oklab, var(--brand) 12%, #7A7E86);
+  --brand-soft: color-mix(in oklab, var(--brand) 40%, #1B1D22);
+  --accent-soft: color-mix(in oklab, var(--accent) 22%, #16181C);
+  --accent-ink: color-mix(in oklab, var(--accent) 75%, #fff);
+  --series-1: color-mix(in oklab, var(--brand) 35%, #DDE6EE);
+  --series-2: var(--accent);
+  --series-3: color-mix(in oklab, var(--accent) 50%, #DDE6EE);
+  --grid: color-mix(in oklab, var(--brand) 25%, #24272C);
+  --shadow-1: 0 1px 2px rgba(0,0,0,.35);
+  --shadow-2: 0 14px 34px -10px rgba(0,0,0,.65);
+}
+
+/* sidebar: depth instead of a flat block of colour */
+.shell .sidebar {
+  background:
+    radial-gradient(120% 50% at 0% 0%, color-mix(in oklab, var(--accent) 18%, transparent), transparent 60%),
+    linear-gradient(180deg, color-mix(in oklab, var(--brand) 88%, #fff) 0%, var(--brand) 38%, color-mix(in oklab, var(--brand) 82%, #000) 100%);
+}
+.shell .nav a.active { background: color-mix(in oklab, var(--accent) 16%, rgba(255,255,255,.08)); }
+.shell .nav a .count { background: var(--accent); color: var(--brand); }
+
+/* selected states use the brand, not black */
+.shell .seg button.on { background: var(--brand); color: var(--brand-ink); }
+:root[data-theme="dark"] .shell .seg button.on { background: color-mix(in oklab, var(--brand) 55%, #fff 10%); color: #fff; }
+:root[data-theme="dark"] .shell .btn.primary { background: color-mix(in oklab, var(--brand) 70%, #fff 12%); }
+.shell .tabs button.active { color: var(--text); }
+.shell .tabs button::after { background: linear-gradient(90deg, var(--brand), var(--accent)); }
+
+/* small touches of the accent colour */
+.shell .page-head .eyebrow, .shell .eyebrow { color: var(--accent-ink); opacity: 1; }
+.shell .hero .eyebrow { color: inherit; opacity: .8; }
+.shell .card { border-color: var(--line); }
+.shell table.data th { background: var(--surface-2); color: var(--text-3); }
+.shell table.data tbody tr.click:hover td, .shell .list > li.click:hover { background: var(--brand-soft); }
+.shell .input:focus, .shell .select:focus, .shell .textarea:focus { border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 20%, transparent); }
+.shell .stat .value { color: var(--text); }
+.shell .stat .label { color: var(--text-3); }
+.shell .meter i { background: linear-gradient(90deg, var(--brand), var(--accent)); }
+.shell .avatar { box-shadow: 0 0 0 2px var(--surface); }
+.shell .topbar { background: color-mix(in oklab, var(--bg) 82%, transparent); }
+::selection { background: color-mix(in oklab, var(--accent, #2BB3A3) 30%, transparent); }
+:root[data-theme="dark"] .shell .bar-row .track, :root[data-theme="dark"] .shell .meter, :root[data-theme="dark"] .shell .progress { background: var(--line); }
