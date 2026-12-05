@@ -72,7 +72,7 @@ export function ScoreRing({ value, label = "score" }) {
     <div className="score-ring" role="img" aria-label={`Performance ${label} ${value ?? "not available"}`}>
       <svg width="112" height="112" viewBox="0 0 112 112">
         <circle cx="56" cy="56" r={r} fill="none" stroke="var(--surface-sunken)" strokeWidth="8" />
-        {value != null && <circle cx="56" cy="56" r={r} fill="none" stroke="var(--accent)" strokeWidth="8" strokeLinecap="round" strokeDasharray={`${(v / 100) * c} ${c}`} />}
+        {value != null && <circle className="ring-arc" cx="56" cy="56" r={r} fill="none" stroke="var(--accent)" strokeWidth="8" strokeLinecap="round" strokeDasharray={`${(v / 100) * c} ${c}`} style={{ "--c": c }} />}
       </svg>
       <div className="v"><div><b>{value == null ? "—" : Math.round(value)}</b><small>{value == null ? "not enough data" : `/ 100 ${label}`}</small></div></div>
     </div>

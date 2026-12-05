@@ -3,13 +3,14 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, download } from "../api";
 import { HBars, ScoreRing, TrendArea, WeeklyBars } from "../charts";
 import { useSession, useWorkspace } from "../session";
+import WorkerHome from "./WorkerHome";
 import {
   Avatar, Card, Empty, Icon, JOB_STATUS, Loading, PageHead, Priority, StatusPill, SUB_STATUS, fmtDate, fmtDateTime, pct, relTime, titleCase, toDate, useAction, useAsync,
 } from "../ui";
 
 export default function Dashboard() {
   const { can } = useWorkspace();
-  return can("reports.view") ? <ManagerDashboard /> : <EmployeeDashboard />;
+  return can("reports.view") ? <ManagerDashboard /> : <WorkerHome />;
 }
 
 function greeting() {
@@ -46,132 +47,6 @@ export function JobTable({ jobs, empty = "No jobs", showAssignees = false }) {
         </tbody>
       </table>
     </div>
-  );
-}
-
-// ------------------------------------------------------------------ employee
-function EmployeeDashboard() {
-  const { cid, company } = useWorkspace();
-  const { user } = useSession();
-  const nav = useNavigate();
-  const { data, loading, reload } = useAsync(() => api(`/companies/${cid}/dashboard/me`), [cid]);
-  const [run] = useAction();
-  if (loading || !data) return <Loading />;
-  const c = data.counts;
-  const perf = data.performance;
-  const ack = async (id) => { await run(() => api(`/companies/${cid}/jobs/${id}/acknowledge`, { method: "POST" }), "Assignment acknowledged"); reload(); };
-
-  return (
-    <>
-      <PageHead eyebrow={company.name} title={`${greeting()}, ${user.full_name.split(" ")[0]}`}
-        sub={`${data.profile.role_label}${data.profile.department ? ` · ${data.profile.department}` : ""} — ${c.new ? `${c.new} new assignment${c.new > 1 ? "s" : ""} waiting` : "you're up to date on new assignments"}.`}>
-        <Link to={`/c/${cid}/messages?tab=reports`} className="btn"><Icon name="edit" />Submit work report</Link>
-        <Link to={`/c/${cid}/jobs`} className="btn primary"><Icon name="briefcase" />My jobs</Link>
-      </PageHead>
-
-      <div className="card" style={{ marginBottom: 16 }}>
-        <div className="stat-strip">
-          {[["New", c.new], ["Pending", c.pending], ["In progress", c.in_progress], ["Completed", c.completed], ["Overdue", c.overdue, c.overdue > 0]].map(([l, v, bad]) => (
-            <div className="stat" key={l}><span className="label">{l}</span><span className={`value ${bad ? "bad" : ""}`}>{v}</span></div>
-          ))}
-          <div className="stat"><span className="label">Approval rate</span><span className="value">{pct(perf.first_pass_approval_rate)}</span><span className="hint">first-submission</span></div>
-        </div>
-      </div>
-
-      {data.new_assignments.length > 0 && (
-        <Card title="New assignments" sub="Acknowledge to let your manager know you've seen them" className="" style={{ marginBottom: 16, borderColor: "color-mix(in srgb, var(--accent) 50%, var(--line))" }} flush>
-          <ul className="list">
-            {data.new_assignments.map((j) => (
-              <li key={j.id} className="spread">
-                <div className="grow click" style={{ cursor: "pointer" }} onClick={() => nav(`/c/${cid}/jobs/${j.id}`)}>
-                  <div className="cell-title">{j.title}</div>
-                  <div className="cell-sub"><span className="mono">{j.reference}</span> · from {j.manager?.full_name || "—"} · due {j.deadline ? fmtDateTime(j.deadline) : "—"}</div>
-                </div>
-                <Priority value={j.priority} />
-                <button className="btn sm primary" onClick={() => ack(j.id)}><Icon name="check" />Acknowledge</button>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      <div className="grid g-main">
-        <div className="stack" style={{ gap: 16 }}>
-          <Card title="Active work" sub="Sorted by deadline" flush actions={<Link className="btn sm ghost" to={`/c/${cid}/jobs`}>View all</Link>}>
-            <JobTable jobs={data.active_jobs} empty="Nothing active right now" />
-          </Card>
-          <div className="grid g-2">
-            <Card title="Jobs completed per week" sub="Approved work, last 8 weeks">
-              <WeeklyBars data={perf.weekly_completed} dataKey="completed" name="Completed" />
-            </Card>
-            <Card title="Delivery quality" sub="All-time, from approvals">
-              <HBars fmt={(v) => `${Math.round(v)}%`} max={100} rows={[
-                { label: "On-time delivery", value: perf.on_time_rate },
-                { label: "First-pass approval", value: perf.first_pass_approval_rate },
-                { label: "Completion rate", value: perf.breakdown.find((b) => b.key === "completion_rate")?.value },
-              ]} />
-              <div className="small faint" style={{ marginTop: 8 }}>Avg. completion time: <b>{perf.avg_completion_hours != null ? `${perf.avg_completion_hours} h` : "—"}</b> · Revisions per job: <b>{perf.revision_frequency ?? "—"}</b></div>
-            </Card>
-          </div>
-          <Card title="Submission history" flush>
-            {data.submission_history.length === 0 ? <Empty title="No submissions yet" /> : (
-              <table className="data"><thead><tr><th>Job</th><th>Version</th><th>Status</th><th>Submitted</th></tr></thead>
-                <tbody>{data.submission_history.map((s) => (
-                  <tr key={s.id} className="click" onClick={() => nav(`/c/${cid}/jobs/${s.job_id}`)}>
-                    <td><div className="cell-title">{s.job.title}</div><div className="cell-sub mono">{s.job.reference}</div></td>
-                    <td>v{s.version} <span className="tag">{s.stage}</span></td>
-                    <td><StatusPill status={s.status} map={SUB_STATUS} /></td>
-                    <td className="muted">{relTime(s.created_at)}</td>
-                  </tr>))}</tbody></table>
-            )}
-          </Card>
-        </div>
-
-        <div className="stack" style={{ gap: 16 }}>
-          <Card title="Performance score" actions={<Link className="btn sm ghost" to={`/c/${cid}/performance`}>Details</Link>}>
-            <div className="row" style={{ gap: 18 }}>
-              <ScoreRing value={perf.score} />
-              <div className="stack" style={{ gap: 4 }}>
-                {perf.breakdown.filter((b) => b.value != null).map((b) => <div key={b.key} className="small"><span className="muted">{titleCase(b.key)}</span> <b>{Math.round(b.value)}</b></div>)}
-                {perf.breakdown.every((b) => b.value == null) && <div className="small muted">Your score appears once work has been reviewed.</div>}
-              </div>
-            </div>
-          </Card>
-          <Card title="Upcoming deadlines" flush>
-            {data.upcoming_deadlines.length === 0 ? <Empty title="No upcoming deadlines" /> : (
-              <ul className="list">{data.upcoming_deadlines.map((j) => (
-                <li key={j.id} className="click spread" onClick={() => nav(`/c/${cid}/jobs/${j.id}`)}>
-                  <div className="grow"><div className="cell-title" style={{ fontSize: 13 }}>{j.title}</div><div className="cell-sub">{relTime(j.deadline)}</div></div>
-                  <DeadlineCell job={j} />
-                </li>))}</ul>
-            )}
-          </Card>
-          <Card title="Manager feedback" flush>
-            {data.feedback.length === 0 && data.reviews.length === 0 ? <Empty title="No feedback yet" /> : (
-              <ul className="list">
-                {data.reviews.map((r) => (
-                  <li key={`r${r.id}`}><div className="spread"><b className="small">Performance review · {r.rating}/5</b><span className="small faint">{fmtDate(r.created_at)}</span></div><div className="small prewrap">{r.feedback}</div></li>
-                ))}
-                {data.feedback.map((f, i) => (
-                  <li key={i} className="click" onClick={() => nav(`/c/${cid}/jobs/${f.job_id}`)}>
-                    <div className="spread"><span className="small"><b>{f.job_title}</b> v{f.version}</span><StatusPill status={f.status} map={SUB_STATUS} /></div>
-                    <div className="small muted prewrap" style={{ marginTop: 4 }}>“{f.note}”</div>
-                    <div className="small faint">{f.reviewer?.full_name} · {relTime(f.at)}</div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-          <Card title="Recent notifications" flush>
-            {data.notifications.length === 0 ? <Empty title="Nothing yet" /> : (
-              <ul className="list">{data.notifications.map((n) => (
-                <li key={n.id} className="click" onClick={() => n.link && nav(n.link)}><div className="small" style={{ fontWeight: n.read_at ? 400 : 600 }}>{n.title}</div><div className="small faint">{relTime(n.created_at)}</div></li>
-              ))}</ul>
-            )}
-          </Card>
-        </div>
-      </div>
-    </>
   );
 }
 

@@ -3,6 +3,7 @@ import { Navigate, NavLink, Outlet, useLocation, useNavigate, useParams } from "
 import { api } from "../api";
 import { setSignOutReason, useLiveEvents, useSession, WorkspaceCtx } from "../session";
 import { ProtectionLayer } from "../protection";
+import { AgreementGate } from "./Agreement";
 import { Avatar, Icon, relTime, useToast } from "../ui";
 
 function readableInk(hex) {
@@ -199,7 +200,7 @@ export default function Shell({ admin = false }) {
         {notifOpen && <NotificationsDrawer onClose={() => setNotifOpen(false)} onChange={refreshCounts} />}
         <main className="content" onClick={() => { notifOpen && setNotifOpen(false); }}>
           <WorkspaceCtx.Provider value={wsContext}>
-            <Outlet />
+            {!admin && ws.agreement_pending ? <AgreementGate company={ws.company} agreement={ws.agreement_pending} /> : <div className="page" key={loc.pathname}><Outlet /></div>}
           </WorkspaceCtx.Provider>
         </main>
       </div>

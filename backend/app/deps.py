@@ -9,6 +9,7 @@ from .db import get_db
 from .models import Company, Membership, Role, User
 from .permissions import MANAGEMENT_ROLES, permissions_for
 from .security import decode_token
+from .services.agreement import pending_for as agreement_pending_for
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -99,6 +100,10 @@ def get_company_context(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Company not found")
     perms = permissions_for(membership.role if membership else None, user.is_super_admin)
     ip = request.client.host if request.client else None
+    # Until a required work agreement is signed, only the agreement endpoints are open.
+    if not request.url.path.startswith(f"/api/companies/{company_id}/agreement"):
+        if agreement_pending_for(db, company, user, membership):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Please read and sign the work agreement first")
     return CompanyContext(db=db, user=user, company=company, membership=membership, permissions=perms, ip=ip)
 
 

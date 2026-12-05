@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, download, upload } from "../api";
 import { useWorkspace } from "../session";
 import {
-  Avatar, Card, Empty, Field, FileChip, Icon, JOB_STATUS, JOB_TYPES, Loading, Modal, PageHead, Priority, StatusPill, SUB_STATUS,
+  Avatar, Card, Empty, Field, FileChip, Icon, JOB_STATUS, JOB_TYPES, Loading, Modal, PageHead, Priority, StatusPill, StatusTracker, SUB_STATUS,
   fmtBytes, fmtDate, fmtDateTime, relTime, titleCase, useAction, useAsync,
 } from "../ui";
 import { JobForm } from "./Jobs";
@@ -37,9 +37,11 @@ function Workflow({ job }) {
   );
 }
 
-function SubmitWork({ job, onDone }) {
+/** Upload form. Used on the job page and, with `bare`, inside the dashboard's upload dialog. */
+export function SubmitWork({ job, onDone, bare = false }) {
   const { cid } = useWorkspace();
-  const [stage, setStage] = useState(job.allows_drafts && !job.submissions.some((s) => s.stage === "draft" && s.status === "approved") ? "draft" : "final");
+  const draftApproved = job.draft_approved ?? (job.submissions || []).some((s) => s.stage === "draft" && s.status === "approved");
+  const [stage, setStage] = useState(job.allows_drafts && !draftApproved ? "draft" : "final");
   const [desc, setDesc] = useState("");
   const [links, setLinks] = useState("");
   const [files, setFiles] = useState([]);
@@ -67,8 +69,7 @@ function SubmitWork({ job, onDone }) {
     } catch (e) { setErr(e.message); setProgress(null); }
   };
 
-  return (
-    <Card title="Submit work" sub={isVideo ? "Upload your cut — it is reviewed in the portal before it can be published." : "Your manager is notified as soon as you submit."}>
+  const body = (
       <div className="stack">
         {err && <div className="alert">{err}</div>}
         {job.allows_drafts && (
@@ -98,6 +99,11 @@ function SubmitWork({ job, onDone }) {
         {progress != null && <div><div className="upload-bar"><i style={{ width: `${progress}%` }} /></div><div className="small faint" style={{ marginTop: 4 }}>Uploading… {progress}%</div></div>}
         <div className="row"><div className="grow" /><button className="btn primary" disabled={progress != null} onClick={submit}><Icon name="send" />Submit {stage === "draft" ? "draft" : "for approval"}</button></div>
       </div>
+  );
+  if (bare) return body;
+  return (
+    <Card title="Submit work" sub={isVideo ? "Upload your cut — it is reviewed in the portal before it can be published." : "Your manager is notified as soon as you submit."}>
+      {body}
     </Card>
   );
 }
@@ -111,12 +117,14 @@ function ReviewBox({ sub, onDone }) {
     { approve: "Submission approved", revise: "Revision requested", reject: "Submission rejected" }[decision]).then(onDone).catch(() => {});
   return (
     <div className="stack" style={{ gap: 10, paddingTop: 10, borderTop: "1px solid var(--line)" }}>
-      <Field label="Feedback" help="Required when requesting revisions or rejecting. The employee sees this and receives it by email.">
+      <Field label="Feedback" help="Required when requesting revisions or rejecting. The worker sees it on their dashboard and gets it by email, with your rating.">
         <textarea className="textarea" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Be specific: timestamps, sections, what to change…" />
       </Field>
       <div className="row wrap">
         <span className="small muted">Quality rating</span>
-        {[1, 2, 3, 4, 5].map((n) => <button key={n} className={`btn sm ${rating >= n ? "primary" : ""}`} style={{ width: 30, padding: 0 }} onClick={() => setRating(rating === n ? 0 : n)} aria-label={`${n} of 5`}>{n}</button>)}
+        <span className="star-input" role="radiogroup" aria-label="Quality rating">
+          {[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" role="radio" aria-checked={rating === n} className={rating >= n ? "on" : ""} onClick={() => setRating(rating === n ? 0 : n)} aria-label={`${n} of 5`}>★</button>)}
+        </span>
         <div className="grow" />
         <button className="btn danger" disabled={busy} onClick={() => decide("reject")}>Reject</button>
         <button className="btn" disabled={busy} onClick={() => decide("revise")}><Icon name="edit" />Request revisions</button>
@@ -153,7 +161,7 @@ const previewable = (f) => /^(video|image)\//.test(f.content_type) || f.content_
 
 export default function JobDetail() {
   const { jobId } = useParams();
-  const { cid, tick } = useWorkspace();
+  const { cid, tick, can } = useWorkspace();
   const { data: job, loading, error, reload } = useAsync(() => api(`/companies/${cid}/jobs/${jobId}`), [cid, jobId]);
   const comments = useAsync(() => api(`/companies/${cid}/jobs/${jobId}/comments`), [cid, jobId]);
   const [run, busy] = useAction();
@@ -193,7 +201,7 @@ export default function JobDetail() {
         {a.cancel && <button className="btn ghost danger" onClick={() => setConfirm("cancel")}>Cancel job</button>}
       </PageHead>
 
-      <Card style={{ marginBottom: 16 }}><Workflow job={job} /></Card>
+      <Card style={{ marginBottom: 16 }}>{can("jobs.review") ? <Workflow job={job} /> : <StatusTracker job={{ ...job, latest_submission: job.submissions[0] }} />}</Card>
 
       {job.publish_authorized_at && (
         <div className="alert ok" style={{ marginBottom: 16 }}>

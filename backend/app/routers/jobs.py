@@ -430,6 +430,16 @@ def submit_work(
     return ser.submission(sub)
 
 
+def feedback_message(note: str | None, rating: int | None) -> str | None:
+    """The feedback block of the review email: the reviewer's note plus their rating as stars."""
+    parts = []
+    if rating:
+        parts.append(f"Rating: {'★' * rating}{'☆' * (5 - rating)} ({rating}/5)")
+    if note and note.strip():
+        parts.append(f"Feedback: {note.strip()}")
+    return " — ".join(parts) or None
+
+
 @router.post("/submissions/{submission_id}/review")
 def review_submission(submission_id: int, body: ReviewIn, ctx: CompanyContext = Depends(require_perm("jobs.review"))):
     sub = ctx.get_owned(Submission, submission_id, "Submission")
@@ -442,7 +452,7 @@ def review_submission(submission_id: int, body: ReviewIn, ctx: CompanyContext = 
         raise HTTPException(422, "Please explain what needs to change")
     sub.reviewed_by_id, sub.reviewed_at, sub.review_note, sub.rating = ctx.user.id, utcnow(), body.note, body.rating
     recipients = [sub.submitted_by] if sub.submitted_by else [a.user for a in job.assignments]
-    email_ctx = {**job_email_context(ctx.db, job), "actor_name": ctx.user.full_name, "message": body.note}
+    email_ctx = {**job_email_context(ctx.db, job), "actor_name": ctx.user.full_name, "message": feedback_message(body.note, body.rating)}
     link = f"/c/{ctx.company_id}/jobs/{job.id}"
 
     if body.decision == "approve":

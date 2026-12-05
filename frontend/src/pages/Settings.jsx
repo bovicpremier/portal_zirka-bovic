@@ -3,11 +3,12 @@ import { api, tokenStore } from "../api";
 import { useSession, useWorkspace } from "../session";
 import { Card, Field, Icon, Loading, Modal, PageHead, Tabs, useAction, useAsync } from "../ui";
 import { WsMark } from "./Shell";
+import { AgreementSettings } from "./Agreement";
 
 export default function Settings() {
   const { can } = useWorkspace();
   const [tab, setTab] = useState("profile");
-  const tabs = [{ value: "profile", label: "Profile" }, { value: "security", label: "Security" }];
+  const tabs = [{ value: "profile", label: "Profile" }, { value: "security", label: "Security" }, { value: "agreement", label: "Agreement" }];
   if (can("company.settings")) tabs.push({ value: "workspace", label: "Workspace & branding" }, { value: "emails", label: "Email templates" }, { value: "performance", label: "Performance metrics" });
   return (
     <>
@@ -15,6 +16,7 @@ export default function Settings() {
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       {tab === "profile" && <Profile />}
       {tab === "security" && <Security />}
+      {tab === "agreement" && <AgreementSettings />}
       {tab === "workspace" && <Workspace />}
       {tab === "emails" && <EmailTemplates />}
       {tab === "performance" && <Weights />}

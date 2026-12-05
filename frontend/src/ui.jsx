@@ -208,6 +208,66 @@ export function Progress({ total, done, review = 0, late = 0 }) {
     </div>
   );
 }
+// ------------------------------------------------------------------ worker-facing status
+const TRACK = ["Assigned", "Working", "Submitted", "Reviewed", "Done"];
+
+/** Where a job is, in the five plain steps a worker cares about, plus the tone of the current step. */
+export function trackState(job) {
+  const s = job.status;
+  const last = job.latest_submission;
+  if (s === "cancelled") return { idx: -1, tone: "bad", label: "Cancelled" };
+  if (s === "completed") return { idx: 5, tone: "ok", label: "Done" };
+  if (s === "approved") return { idx: 5, tone: "ok", label: "Approved, nice work" };
+  if (s === "under_review") return { idx: 2, tone: "info", label: "Waiting for review" };
+  if (s === "revision_required") return { idx: 1, tone: "warn", label: "Changes requested" };
+  if (last?.status === "rejected") return { idx: 1, tone: "bad", label: "Not approved, try again" };
+  if (s === "overdue") return { idx: 1, tone: "bad", label: "Overdue" };
+  if (["new", "assigned"].includes(s) && job.acknowledged === false) return { idx: 0, tone: "info", label: "New, please acknowledge" };
+  if (last?.stage === "draft" && last.status === "approved") return { idx: 1, tone: "ok", label: "Draft approved, upload the final" };
+  return { idx: 1, tone: "info", label: s === "in_progress" ? "In progress" : "Ready to start" };
+}
+
+export function StatusTracker({ job, compact = false }) {
+  const { idx, tone, label } = trackState(job);
+  if (idx < 0) return <span className="pill bad">Cancelled</span>;
+  const fill = Math.min(100, (Math.min(idx, TRACK.length - 1) / (TRACK.length - 1)) * 100);
+  return (
+    <div className={`tracker tone-${tone} ${compact ? "compact" : ""}`} role="img" aria-label={`Status: ${label}`}>
+      <div className="tracker-line"><i style={{ width: `${fill}%` }} /></div>
+      <ol>
+        {TRACK.map((t, i) => (
+          <li key={t} className={i < idx || idx === 5 ? "done" : i === idx ? "now" : ""}>
+            <span className="dot">{i < idx || idx === 5 ? <Icon name="check" size={11} /> : null}</span>
+            <span className="t">{t}</span>
+          </li>
+        ))}
+      </ol>
+      {!compact && <div className={`tracker-label tone-${tone}`}>{label}</div>}
+    </div>
+  );
+}
+
+export function Stars({ value, size = 14 }) {
+  if (!value) return null;
+  return (
+    <span className="stars" role="img" aria-label={`${value} out of 5`} style={{ fontSize: size }}>
+      {[1, 2, 3, 4, 5].map((n) => <span key={n} className={n <= Math.round(value) ? "on" : ""}>★</span>)}
+    </span>
+  );
+}
+
+/** "Due in 3 days" / "Overdue by 2 days" with a colour that matches the urgency. */
+export function DueChip({ deadline, done }) {
+  if (!deadline) return <span className="due">No deadline</span>;
+  const ms = toDate(deadline) - new Date();
+  const days = Math.round(Math.abs(ms) / 864e5);
+  const hours = Math.round(Math.abs(ms) / 36e5);
+  const span = days >= 1 ? `${days} day${days > 1 ? "s" : ""}` : `${Math.max(1, hours)} hour${hours > 1 ? "s" : ""}`;
+  if (done) return <span className="due">Deadline {fmtDate(deadline)}</span>;
+  if (ms < 0) return <span className="due late"><Icon name="alert" size={13} />Overdue by {span}</span>;
+  return <span className={`due ${ms < 48 * 36e5 ? "soon" : ""}`}><Icon name="clock" size={13} />Due in {span}</span>;
+}
+
 export function FileChip({ file, onOpen, onPreview }) {
   const ext = (file.filename.split(".").pop() || "").slice(0, 4);
   const downloadsBlocked = !!useContext(WorkspaceCtx)?.protection?.block_downloads;

@@ -108,6 +108,7 @@ class Company(Base):
     email_from_name: Mapped[str | None] = mapped_column(String(150))
     performance_weights: Mapped[dict | None] = mapped_column(JSON)
     protection: Mapped[dict | None] = mapped_column(JSON)  # portal protection toggles, see services/protection.py
+    agreement: Mapped[dict | None] = mapped_column(JSON)  # {enabled, title, body, version, updated_at}, see routers/agreement.py
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
@@ -170,6 +171,22 @@ class Membership(Base):
     user: Mapped[User] = relationship(back_populates="memberships")
     company: Mapped[Company] = relationship()
     department: Mapped[Department | None] = relationship()
+
+
+class AgreementAcceptance(Base):
+    """A member's signature on one version of their company's work agreement."""
+
+    __tablename__ = "agreement_acceptances"
+    __table_args__ = (UniqueConstraint("company_id", "user_id", "version"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    signature: Mapped[str] = mapped_column(String(150))  # the full name the member typed
+    ip_address: Mapped[str | None] = mapped_column(String(64))
+    accepted_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    user: Mapped[User] = relationship()
 
 
 class Invitation(Base):

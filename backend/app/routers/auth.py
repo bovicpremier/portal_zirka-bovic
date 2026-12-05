@@ -32,7 +32,7 @@ from ..security import (
     verify_password,
     verify_totp,
 )
-from ..services import audit, protection
+from ..services import agreement, audit, protection
 from ..services.notify import enqueue_email
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -69,7 +69,8 @@ def session_payload(db: Session, user: User) -> dict:
             workspaces.append({"company": ser.company(m.company), "role": m.role.value, "role_label": ROLE_LABELS[m.role],
                                "department": {"id": m.department.id, "name": m.department.name} if m.department else None,
                                "permissions": sorted(permissions_for(m.role)),
-                               "protection": protection.effective(user, m, m.company)})
+                               "protection": protection.effective(user, m, m.company),
+                               "agreement_pending": agreement.pending_for(db, m.company, user, m)})
     return {
         "user": {**ser.user_brief(user), "phone": user.phone, "bio": user.bio, "timezone": user.timezone,
                  "is_super_admin": user.is_super_admin, "totp_enabled": user.totp_enabled, "created_at": user.created_at},
