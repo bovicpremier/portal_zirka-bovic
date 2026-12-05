@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { WorkspaceCtx } from "./session";
+import { RETRY_EVENT } from "./api";
 
 // ------------------------------------------------------------------ icons (inline, stroke-based)
 const P = {
@@ -40,6 +41,9 @@ const P = {
   report: "M9 17v-6M13 17V7M17 17v-3M3 3h18v18H3z",
   lock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4M12 15v2",
   ban: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6l12.8 12.8",
+  wifi: "M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a15 15 0 0 1 20 0M12 20h.01",
+  wifiOff: "M2 2l20 20M8.5 16a5 5 0 0 1 7 0M5 12.5a10 10 0 0 1 5.2-2.7M16.7 10.8A10 10 0 0 1 19 12.5M2 9a15 15 0 0 1 4.3-2.8M10.7 5.1A15 15 0 0 1 22 9M12 20h.01",
+  refresh: "M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5",
   eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   eyeOff: "M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.9 3.8M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18",
 };
@@ -174,8 +178,70 @@ export function Card({ title, sub, actions, children, flush, className = "", sty
 export function Empty({ title, children }) {
   return <div className="empty"><h4>{title}</h4>{children && <div className="small">{children}</div>}</div>;
 }
-export function Loading() {
-  return <div className="loading"><span className="spinner" /></div>;
+// ---- loading & load errors -------------------------------------------------
+// useAsync reports failed loads here; <Loading/> turns into a friendly error
+// with a retry button instead of spinning forever.
+const LOAD_ERROR_EVENT = "portal:load-error";
+let lastLoadError = { at: 0, error: null };
+function reportLoadError(error) {
+  lastLoadError = { at: Date.now(), error };
+  window.dispatchEvent(new CustomEvent(LOAD_ERROR_EVENT, { detail: lastLoadError }));
+}
+export function retryLoads() {
+  window.dispatchEvent(new CustomEvent(RETRY_EVENT));
+}
+
+export function LoadError({ error, onRetry = retryLoads, compact = false }) {
+  const net = error?.network;
+  const denied = error?.status === 403;
+  const missing = error?.status === 404;
+  const title = net ? (navigator.onLine ? "Can't reach the portal" : "You're offline")
+    : denied ? "You don't have access to this" : missing ? "Not found" : "This page didn't load";
+  return (
+    <div className={`load-error ${compact ? "compact" : ""}`} role="alert">
+      <span className={`load-error-ico ${net ? "net" : ""}`}><Icon name={net ? "wifiOff" : denied ? "lock" : "alert"} size={22} /></span>
+      <h4>{title}</h4>
+      <p>{error?.message || "Something went wrong. Please try again."}</p>
+      {!denied && !missing && <button className="btn" onClick={onRetry}><Icon name="refresh" />Try again</button>}
+    </div>
+  );
+}
+
+export function Loading({ rows = 3, label = "Loading" }) {
+  const [mountedAt] = useState(() => Date.now());
+  const [error, setError] = useState(null);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const onErr = (e) => { if (e.detail.at >= mountedAt) setError(e.detail.error); };
+    const onRetry = () => setError(null);
+    window.addEventListener(LOAD_ERROR_EVENT, onErr);
+    window.addEventListener(RETRY_EVENT, onRetry);
+    const t = setTimeout(() => setSlow(true), 8000);
+    return () => { window.removeEventListener(LOAD_ERROR_EVENT, onErr); window.removeEventListener(RETRY_EVENT, onRetry); clearTimeout(t); };
+  }, [mountedAt]);
+  if (error) return <LoadError error={error} />;
+  return (
+    <div className="skeleton-wrap" role="status" aria-label={label} aria-busy="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <div className="skeleton-row" key={i} style={{ "--i": i }}>
+          <span className="sk sk-avatar" />
+          <span className="grow"><span className="sk sk-line" style={{ width: `${70 - i * 12}%` }} /><span className="sk sk-line short" /></span>
+        </div>
+      ))}
+      {slow && <div className="small muted skeleton-slow"><span className="spinner sm" /> Still loading… your connection may be slow.</div>}
+    </div>
+  );
+}
+
+/** Full-screen splash while the session is restored on first load. */
+export function AppSplash() {
+  return (
+    <div className="app-splash" role="status" aria-label="Loading the portal">
+      <div className="app-splash-marks"><img src="/logos/zirka-mark.png" alt="" /><img src="/logos/bovic-mark.png" alt="" /></div>
+      <div className="app-splash-bar"><i /></div>
+      <div className="small muted">Loading your workspace…</div>
+    </div>
+  );
 }
 export function Field({ label, help, children, className = "" }) {
   return <label className={`field ${className}`}><span>{label}</span>{children}{help && <small className="help">{help}</small>}</label>;
@@ -314,11 +380,21 @@ export function useAsync(fn, deps) {
       const data = await fnRef.current();
       setState({ loading: false, data, error: null });
     } catch (e) {
-      setState({ loading: false, data: null, error: e });
+      setState((s) => (silent && s.data ? { ...s, loading: false } : { loading: false, data: null, error: e }));
+      if (e?.status !== 401 && !(silent && stateRef.current.data)) reportLoadError(e);
     }
   }, []);
+  const stateRef = useRef(state);
+  stateRef.current = state;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { run(); }, deps);
+  // When the connection comes back (or the user taps "Try again"), retry failed loads
+  // and quietly refresh the ones that already have data.
+  useEffect(() => {
+    const onRetry = () => run(!!stateRef.current.data);
+    window.addEventListener(RETRY_EVENT, onRetry);
+    return () => window.removeEventListener(RETRY_EVENT, onRetry);
+  }, [run]);
   return { ...state, reload: () => run(true), setData: (d) => setState((s) => ({ ...s, data: typeof d === "function" ? d(s.data) : d })) };
 }
 

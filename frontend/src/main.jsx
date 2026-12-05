@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { SessionProvider } from "./session";
 import { ToastProvider } from "./ui";
+import { ConnectionBanner, TopProgress } from "./net";
 import "./styles.css";
 
 createRoot(document.getElementById("root")).render(
@@ -11,6 +12,8 @@ createRoot(document.getElementById("root")).render(
     <BrowserRouter>
       <SessionProvider>
         <ToastProvider>
+          <TopProgress />
+          <ConnectionBanner />
           <App />
         </ToastProvider>
       </SessionProvider>

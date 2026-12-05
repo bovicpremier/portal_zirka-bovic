@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, download } from "../api";
 import { HBars, ScoreRing, WeeklyBars } from "../charts";
 import { useSession, useWorkspace } from "../session";
-import { Avatar, Card, Empty, Field, Icon, Loading, Modal, PageHead, Segmented, Stars, fmtDate, pct, useAction, useAsync } from "../ui";
+import { Avatar, Card, Empty, Field, Icon, Loading, Modal, PageHead, Segmented, Stars, fmtDate, pct, useAction, useAsync, LoadError } from "../ui";
 
 /** Plain-language band for a 0–100 score. */
 export function levelFor(score) {
@@ -119,7 +119,7 @@ function Individual({ userId }) {
   const [reviewing, setReviewing] = useState(false);
   const { data, loading, error, reload } = useAsync(() => api(`/companies/${cid}/performance/users/${userId}`, { params: { period: period === "all" ? null : period } }), [cid, userId, period]);
   if (loading) return <Loading />;
-  if (error) return <Empty title="Not available">{error.message}</Empty>;
+  if (error) return <LoadError error={error} />;
   const self = userId === user.id;
   return (
     <>

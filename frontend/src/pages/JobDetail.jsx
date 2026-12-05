@@ -5,6 +5,7 @@ import { useWorkspace } from "../session";
 import {
   Avatar, Card, Empty, Field, FileChip, Icon, JOB_STATUS, JOB_TYPES, Loading, Modal, PageHead, Priority, StatusPill, StatusTracker, SUB_STATUS,
   fmtBytes, fmtDate, fmtDateTime, relTime, titleCase, useAction, useAsync,
+  LoadError,
 } from "../ui";
 import { JobForm } from "./Jobs";
 
@@ -174,7 +175,7 @@ export default function JobDetail() {
   useEffect(() => { if (tick) { reload(); comments.reload(); } }, [tick]); // eslint-disable-line
 
   if (loading) return <Loading />;
-  if (error) return <Empty title="Job not found">{error.message}</Empty>;
+  if (error) return <LoadError error={error} />;
   const a = job.actions;
   const dl = (f) => run(() => download(`/companies/${cid}/files/${f.id}/download`, f.filename));
   const act = (path, body, msg) => run(() => api(`/companies/${cid}/jobs/${job.id}/${path}`, { method: "POST", body: body || {} }), msg).then(() => { reload(); comments.reload(); }).catch(() => {});

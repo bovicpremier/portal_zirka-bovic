@@ -619,3 +619,52 @@ body.protect-nocopy img, body.protect-nocopy video { -webkit-user-drag: none; }
   .g-main > section > .spread:first-child .seg { display: flex; }
   .g-main > section > .spread:first-child .seg button { flex: 1; padding-left: 4px; padding-right: 4px; }
 }
+
+/* ---- connection banner, top progress, skeletons, load errors ---- */
+.net-banner { position: fixed; left: 50%; top: 72px; transform: translateX(-50%); z-index: 1000; display: flex; align-items: center; gap: 10px;
+  width: min(680px, calc(100% - 24px)); padding: 10px 10px 10px 14px; border-radius: 12px; font-size: 13.5px; line-height: 1.4;
+  color: #fff; box-shadow: 0 12px 32px -12px rgba(0,0,0,.45); animation: net-in .3s cubic-bezier(.2,.7,.2,1); }
+.net-banner.bad { background: #3A1C1C; border: 1px solid #7A2E2E; }
+.net-banner.warn { background: #3B2C10; border: 1px solid #8A6418; }
+.net-banner.ok { background: #12372A; border: 1px solid #2E7A5A; }
+.net-banner svg { flex: none; }
+.net-banner .btn { flex: none; background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.25); }
+.net-banner .btn:hover { background: rgba(255,255,255,.2); }
+.net-retry-in { opacity: .7; }
+@keyframes net-in { from { opacity: 0; transform: translate(-50%, -12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+.top-progress { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 1001; pointer-events: none; }
+.top-progress i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--brand), var(--accent));
+  box-shadow: 0 0 8px var(--accent); border-radius: 0 3px 3px 0; }
+.top-progress.running i { animation: tp-run 8s cubic-bezier(.1,.6,.2,1) forwards; }
+.top-progress.done i { width: 100%; transition: width .2s ease, opacity .3s .2s; opacity: 0; }
+@keyframes tp-run { from { width: 0; } 20% { width: 45%; } to { width: 88%; } }
+
+.skeleton-wrap { padding: 18px; display: grid; gap: 16px; }
+.skeleton-row { display: flex; gap: 12px; align-items: center; animation: rise .4s backwards; animation-delay: calc(var(--i) * 70ms); }
+.skeleton-row .grow { display: grid; gap: 8px; }
+.sk { display: block; border-radius: 6px; background: linear-gradient(90deg, var(--surface-sunken) 25%, color-mix(in srgb, var(--surface-sunken) 50%, var(--surface)) 50%, var(--surface-sunken) 75%);
+  background-size: 200% 100%; animation: sk-shimmer 1.3s ease-in-out infinite; }
+.sk-avatar { width: 36px; height: 36px; border-radius: 10px; flex: none; }
+.sk-line { height: 12px; }
+.sk-line.short { width: 35%; height: 10px; }
+.skeleton-slow { display: flex; align-items: center; gap: 8px; justify-content: center; padding-top: 4px; }
+@keyframes sk-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.spinner.sm { width: 14px; height: 14px; border-width: 2px; }
+
+.load-error { display: grid; justify-items: center; text-align: center; gap: 6px; padding: 40px 20px; animation: rise .35s backwards; }
+.load-error h4 { margin: 6px 0 0; font-size: 16px; }
+.load-error p { margin: 0 0 10px; color: var(--text-2); max-width: 420px; font-size: 13.5px; }
+.load-error-ico { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
+.load-error-ico.net { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+
+.app-splash { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; background: var(--bg); }
+.app-splash-marks { display: flex; gap: 12px; animation: rise .5s backwards; }
+.app-splash-marks img { width: 52px; height: 52px; border-radius: 14px; box-shadow: 0 10px 24px -12px rgba(0,0,0,.35); }
+.app-splash-bar { width: 160px; height: 3px; border-radius: 3px; background: var(--surface-sunken); overflow: hidden; }
+.app-splash-bar i { display: block; height: 100%; width: 40%; border-radius: 3px; background: linear-gradient(90deg, var(--brand), var(--accent)); animation: splash-slide 1.1s ease-in-out infinite; }
+@keyframes splash-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) {
+  .sk, .app-splash-bar i, .top-progress.running i { animation: none; }
+  .top-progress.running i { width: 60%; }
+}

@@ -4,6 +4,7 @@ import { api, download } from "../api";
 import { useWorkspace } from "../session";
 import {
   Avatar, AvatarStack, Card, Empty, Field, FileChip, Icon, Loading, Modal, PageHead, Progress, Tabs, fmtDate, relTime, titleCase, useAction, useAsync,
+  LoadError,
 } from "../ui";
 import { JobTable } from "./Dashboard";
 
@@ -102,7 +103,7 @@ export function ProjectDetail() {
   const [msg, setMsg] = useState("");
   const [run, busy] = useAction();
   if (loading) return <Loading />;
-  if (error) return <Empty title="Project not found" />;
+  if (error) return <LoadError error={error} />;
   const addMilestone = async (e) => { e.preventDefault(); await run(() => api(`/companies/${cid}/projects/${p.id}/milestones`, { method: "POST", body: { title: ms.title, due_date: ms.due_date || null } })); setMs({ title: "", due_date: "" }); reload(); };
   const uploadFiles = async (e) => { const form = new FormData(); [...e.target.files].forEach((f) => form.append("files", f)); await run(() => api(`/companies/${cid}/projects/${p.id}/files`, { method: "POST", form }), "Uploaded"); reload(); };
 

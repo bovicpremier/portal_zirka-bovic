@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useSession } from "./session";
-import { Loading } from "./ui";
+import { AppSplash } from "./ui";
 import Shell from "./pages/Shell";
 import { AcceptInvite, ForgotPassword, Login, ResetPassword } from "./pages/Auth";
 import Dashboard from "./pages/Dashboard";
@@ -19,7 +19,7 @@ import Admin from "./pages/Admin";
 function RequireAuth({ children }) {
   const { loading, user } = useSession();
   const loc = useLocation();
-  if (loading) return <Loading />;
+  if (loading) return <AppSplash />;
   if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
   return children;
 }
