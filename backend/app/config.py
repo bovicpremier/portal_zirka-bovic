@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     # Claude (AI helper on the Prospects page). Leave the key empty to turn the helper off.
     anthropic_api_key: str = ""
     ai_model: str = "claude-opus-5-5"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.8-flash"
+    ai_find_provider: str = "gemini"  # who finds businesses: gemini (Google Maps + Search) or claude
+    ai_write_provider: str = "claude"  # who writes outreach: claude or gemini
     market_area: str = "Atlanta, Georgia"  # where the agency is based (used in outreach)
     search_region: str = "United States"  # where Claude looks for prospects
     outreach_postal_address: str = ""  # required in every sales email (US CAN-SPAM law)

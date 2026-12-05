@@ -1,6 +1,6 @@
 """Prospects: local businesses we pitch our marketing services to, moved through a
 simple pipeline (found -> contacted -> meeting -> proposal -> won / lost) with an
-activity log and follow-up dates. Claude can find new prospects and draft outreach.
+activity log and follow-up dates. Claude and/or Gemini can find new prospects and draft outreach.
 
 Everyone in the workspace can see and work prospects, so two people don't pitch the
 same business. Managers can delete them and see everyone's numbers.
@@ -268,7 +268,7 @@ def summary(day: date | None = None, ctx: CompanyContext = Depends(get_company_c
             "won": sum(1 for k, s, _ in acts if k == "stage" and s == "won"),
             "my_contacts": sum(1 for k, _, u in acts if k in CONTACT_KINDS and u == ctx.user.id),
         },
-        "ai": ai.enabled(),
+        "ai": ai.enabled(), "ai_names": ai.names(),
         "market": get_settings().search_region,
         "email": {
             "live": _mail_live(), "address": bool(get_settings().outreach_postal_address.strip()),
@@ -290,7 +290,7 @@ def _search_out(s: LeadSearch) -> dict:
 @router.get("/searches")
 def list_searches(ctx: CompanyContext = Depends(require_perm("growth.manage"))):
     rows = ctx.db.scalars(select(LeadSearch).where(LeadSearch.company_id == ctx.company_id).order_by(LeadSearch.is_active.desc(), LeadSearch.id))
-    return {"searches": [_search_out(s) for s in rows], "ai": ai.enabled(), "region": get_settings().search_region}
+    return {"searches": [_search_out(s) for s in rows], "ai": ai.enabled(), "ai_names": ai.names(), "region": get_settings().search_region}
 
 
 def _apply_search(ctx: CompanyContext, s: LeadSearch, body: SearchIn):
@@ -333,7 +333,7 @@ def run_search_now(search_id: int, ctx: CompanyContext = Depends(require_perm("g
     """Run a saved search straight away (it still runs on its normal days too)."""
     s = ctx.get_owned(LeadSearch, search_id, "Search")
     if not ai.enabled():
-        raise HTTPException(424, "The AI helper is off. Add ANTHROPIC_API_KEY to backend/.env and restart the server.")
+        raise HTTPException(424, "The AI helper is off. Add GEMINI_API_KEY or ANTHROPIC_API_KEY to backend/.env and restart the server.")
     res = leads.run_search(ctx.db, s, by_user_id=ctx.user.id)
     if res["error"]:
         raise HTTPException(424, res["error"])
@@ -523,10 +523,10 @@ def unsubscribe(prospect_id: int, sig: str, db: Session = Depends(get_db), confi
     return _page("You're unsubscribed", f"{company.name} won't email you again. Sorry for the bother.")
 
 
-# ------------------------------------------------------------------ Claude helper
+# ------------------------------------------------------------------ AI helper (Claude / Gemini)
 @router.post("/find")
 def find(body: FindIn, ctx: CompanyContext = Depends(get_company_context)):
-    """Ask Claude to search the web for businesses with no website. Nothing is saved until imported."""
+    """Ask the AI to search the web for businesses that need marketing help. Nothing is saved until imported."""
     known = leads.Known(ctx.db, ctx.company_id)
     try:
         found = ai.find_prospects(body.category, body.area or "", body.count, known.names_list, body.need)
@@ -553,7 +553,7 @@ def import_prospects(body: ImportIn, ctx: CompanyContext = Depends(get_company_c
 
 @router.post("/{prospect_id}/draft")
 def draft(prospect_id: int, body: DraftIn, ctx: CompanyContext = Depends(get_company_context)):
-    """Ask Claude for a call script, walk-in pitch, email or DM for this business."""
+    """Ask the AI for a call script, walk-in pitch, email or DM for this business."""
     p = ctx.get_owned(Prospect, prospect_id, "Prospect")
     facts = {k: v for k, v in {
         "name": p.name, "category": p.category, "area": p.area, "contact_name": p.contact_name,

@@ -1,5 +1,5 @@
 // Prospects: local businesses we pitch (often ones with no website or social media),
-// moved through a pipeline with calls, visits, follow-ups, and help from Claude.
+// moved through a pipeline with calls, visits, follow-ups, and help from AI (Gemini and/or Claude).
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -26,7 +26,7 @@ const ACTIONS = [
   { kind: "note", label: "Note", icon: "note" },
 ];
 const ACT_LABEL = { call: "Called", visit: "Visited", email: "Emailed", message: "Messaged", note: "Note", stage: "Moved to" };
-const SOURCES = { google_maps: "Google Maps", walk_in: "Walk-in / drive-by", referral: "Referral", sos: "GA Secretary of State", chamber: "Chamber / event", social: "Social media", ai: "Found with Claude", other: "Other" };
+const SOURCES = { google_maps: "Google Maps", walk_in: "Walk-in / drive-by", referral: "Referral", sos: "GA Secretary of State", chamber: "Chamber / event", social: "Social media", ai: "Found with AI", other: "Other" };
 const CATEGORIES = ["Any small business", "Roofing", "HVAC", "Plumbing", "Landscaping", "Cleaning services", "Auto repair", "Restaurants", "Food trucks", "Barbershops", "Hair & braiding salons", "Nail salons", "Daycares", "Churches", "Trucking", "Contractors", "Moving companies"];
 export const NEEDS = [
   { key: "website", label: "No website", short: "No website", icon: "globe", hint: "Busy businesses with good reviews but no website of their own" },
@@ -144,28 +144,28 @@ export default function Prospects() {
           <button className={layout === "table" ? "on" : ""} aria-pressed={layout === "table"} title="List" onClick={() => setLayout("table")}><Icon name="menu" size={15} /></button>
         </div>
         {manage && <button className="btn" onClick={() => setAuto(true)}><Icon name="refresh" />Auto search{s?.auto_searches ? <span className="n-badge">{s.auto_searches}</span> : null}</button>}
-        <button className="btn ai-btn" onClick={() => setFinding(true)}><Icon name="sparkle" />Find with Claude</button>
+        <button className="btn ai-btn" onClick={() => setFinding(true)}><Icon name="sparkle" />Find with {s?.ai_names?.find || "AI"}</button>
         <button className="btn primary" onClick={() => setEditing({})}><Icon name="plus" />Add prospect</button>
       </div>
 
       {list.loading && !list.data ? <Card><Loading /></Card> : !(list.data || []).length ? (
-        <Playbook onFind={() => setFinding(true)} onAdd={() => setEditing({})} market={s?.market} />
+        <Playbook onFind={() => setFinding(true)} onAdd={() => setEditing({})} market={s?.market} who={s?.ai_names?.find || "AI"} />
       ) : layout === "board" ? (
         <Board rows={rows} onOpen={open} onMove={move} />
       ) : (
         <ProspectTable rows={rows} onOpen={open} />
       )}
 
-      {openId && <ProspectDetail id={openId} manage={manage} onClose={() => open(null)} onChanged={reload} onEdit={(p) => setEditing(p)} />}
+      {openId && <ProspectDetail id={openId} manage={manage} writer={s?.ai_names?.write || "AI"} onClose={() => open(null)} onChanged={reload} onEdit={(p) => setEditing(p)} />}
       {editing && <ProspectForm prospect={editing} manage={manage} onClose={() => setEditing(null)} onSaved={(p) => { setEditing(null); reload(); if (!editing.id) open(p.id); }} />}
-      {finding && <FindModal ai={s?.ai} market={s?.market} manage={manage} onClose={() => setFinding(false)} onImported={() => { setFinding(false); reload(); }} />}
+      {finding && <FindModal ai={s?.ai} who={s?.ai_names?.find || "AI"} market={s?.market} manage={manage} onClose={() => setFinding(false)} onImported={() => { setFinding(false); reload(); }} />}
       {auto && <AutoSearchModal onClose={() => { setAuto(false); reload(); }} />}
     </>
   );
 }
 
 // ------------------------------------------------------------------ empty state: how to find them
-function Playbook({ onFind, onAdd, market }) {
+function Playbook({ onFind, onAdd, market, who }) {
   const steps = [
     { icon: "pin", title: "Find", text: "Search Google Maps for a trade in one area, e.g. \"roofing Marietta GA\". Listings with no Website button are your prospects. Lots of reviews but no website = busy and ready." },
     { icon: "phone", title: "Reach out", text: "Call or walk in. Offer a free check of how they show up on Google, or a free one-page website mockup with their name on it." },
@@ -181,7 +181,7 @@ function Playbook({ onFind, onAdd, market }) {
         </div>
         <div className="pb-steps">{steps.map((x, i) => <div key={x.title} className="pb-step flip-in" style={{ "--i": i }}><span><Icon name={x.icon} size={16} /></span><b>{i + 1}. {x.title}</b><p>{x.text}</p></div>)}</div>
         <div className="row wrap" style={{ gap: 8 }}>
-          <button className="btn ai-btn" onClick={onFind}><Icon name="sparkle" />Find businesses with Claude</button>
+          <button className="btn ai-btn" onClick={onFind}><Icon name="sparkle" />Find businesses with {who}</button>
           <button className="btn" onClick={onAdd}><Icon name="plus" />Add one yourself</button>
         </div>
       </div>
@@ -241,7 +241,7 @@ function ProspectTable({ rows, onOpen }) {
 }
 
 // ------------------------------------------------------------------ detail
-function ProspectDetail({ id, manage, onClose, onChanged, onEdit }) {
+function ProspectDetail({ id, manage, writer, onClose, onChanged, onEdit }) {
   const { cid } = useWorkspace();
   const { data: p, loading, error, reload } = useAsync(() => api(`/companies/${cid}/prospects/${id}`), [cid, id]);
   const [kind, setKind] = useState(null);
@@ -315,7 +315,7 @@ function ProspectDetail({ id, manage, onClose, onChanged, onEdit }) {
               </section>
 
               {compose && <EmailComposer p={p} draft={compose} onCancel={() => setCompose(null)} onSent={() => { setCompose(null); changed(); }} />}
-              <ClaudeWriter id={id} onSend={p.email_opt_out ? null : (d) => setCompose(d)} />
+              <ClaudeWriter id={id} who={writer} onSend={p.email_opt_out ? null : (d) => setCompose(d)} />
 
               <section className="jd-block">
                 <div className="jd-block-title">History</div>
@@ -376,7 +376,7 @@ function ProspectDetail({ id, manage, onClose, onChanged, onEdit }) {
   );
 }
 
-function ClaudeWriter({ id, onSend }) {
+function ClaudeWriter({ id, who = "AI", onSend }) {
   const { cid } = useWorkspace();
   const toast = useToast();
   const [channel, setChannel] = useState(null);
@@ -395,11 +395,11 @@ function ClaudeWriter({ id, onSend }) {
   };
   return (
     <section className="jd-block claude-box">
-      <div className="jd-block-title"><Icon name="sparkle" size={14} />Write it with Claude</div>
+      <div className="jd-block-title"><Icon name="sparkle" size={14} />Write it with {who}</div>
       <div className="chips">
         {DRAFTS.map((d) => <button key={d.channel} className={`chip ${channel === d.channel ? "on" : ""}`} disabled={loading} onClick={() => write(d.channel)}><Icon name={d.icon} size={13} />&nbsp;{d.label}</button>)}
       </div>
-      {loading && <div className="claude-wait"><span className="spinner sm" />Claude is writing a {DRAFTS.find((d) => d.channel === channel)?.label.toLowerCase()} for this business…</div>}
+      {loading && <div className="claude-wait"><span className="spinner sm" />{who} is writing a {DRAFTS.find((d) => d.channel === channel)?.label.toLowerCase()} for this business…</div>}
       {err && <div className="claude-err"><Icon name="alert" size={15} />{err}</div>}
       {out && (
         <div className="claude-out swing-in">
@@ -414,7 +414,7 @@ function ClaudeWriter({ id, onSend }) {
               <button className="btn sm primary" onClick={() => { onSend({ subject: out.subject || "", body: out.message }); setOut(null); setChannel(null); }}><Icon name="send" size={14} />Edit and send</button>
             )}
           </div>
-          <div className="tiny faint">Check it before you send it: Claude can make mistakes.</div>
+          <div className="tiny faint">Check it before you send it: AI can make mistakes.</div>
         </div>
       )}
     </section>
@@ -511,8 +511,8 @@ function ProspectForm({ prospect, manage, onClose, onSaved }) {
   );
 }
 
-// ------------------------------------------------------------------ find with Claude
-function FindModal({ ai, market, manage, onClose, onImported }) {
+// ------------------------------------------------------------------ find with AI (Gemini or Claude)
+function FindModal({ ai, who, market, manage, onClose, onImported }) {
   const { cid } = useWorkspace();
   const { user } = useSession();
   const members = useAsync(() => (manage ? api(`/companies/${cid}/members`) : Promise.resolve([])), [cid, manage]);
@@ -547,7 +547,7 @@ function FindModal({ ai, market, manage, onClose, onImported }) {
   const toggle = (i) => setPicked((s) => { const n = new Set(s); n.has(i) ? n.delete(i) : n.add(i); return n; });
 
   return (
-    <Modal wide className="job-modal" title="Find businesses with Claude" icon="sparkle" sub={`Claude searches the web for businesses anywhere in the ${market || "US"} that need marketing help, then you choose which to add.`} onClose={onClose}
+    <Modal wide className="job-modal" title={`Find businesses with ${who}`} icon="sparkle" sub={`${who} searches ${who === "Gemini" ? "Google Maps and Google Search" : "the web"} for businesses anywhere in the ${market || "US"} that need marketing help, then you choose which to add.`} onClose={onClose}
       footer={state.results?.length ? <>
         {manage && <select className="select" style={{ width: "auto" }} value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Give them to">{(members.data || []).map((m) => <option key={m.user.id} value={m.user.id}>For {m.user.full_name}</option>)}</select>}
         <span className="grow" />
@@ -555,7 +555,7 @@ function FindModal({ ai, market, manage, onClose, onImported }) {
         <button className="btn primary" disabled={busy || !picked.size} onClick={add}><Icon name="plus" />Add {picked.size || ""} to prospects</button>
       </> : <><button className="btn" onClick={onClose}>Close</button><button className="btn primary ai-solid" disabled={!ai || state.loading || category.trim().length < 2} onClick={search}><Icon name="sparkle" />{state.loading ? "Searching…" : "Search"}</button></>}>
       {!ai && (
-        <div className="claude-err" style={{ marginBottom: 14 }}><Icon name="alert" size={15} /><span>The Claude helper is off. An admin needs to add <code>ANTHROPIC_API_KEY</code> to <code>backend/.env</code> and restart the server.</span></div>
+        <div className="claude-err" style={{ marginBottom: 14 }}><Icon name="alert" size={15} /><span>The AI helper is off. An admin needs to add <code>GEMINI_API_KEY</code> or <code>ANTHROPIC_API_KEY</code> to <code>backend/.env</code> and restart the server.</span></div>
       )}
       {state.results ? (
         !state.results.length ? <Empty title="No businesses found">Try a different type of business or a different area.</Empty> : (
@@ -569,10 +569,12 @@ function FindModal({ ai, market, manage, onClose, onImported }) {
                   <Flags p={{ has_website: !!x.website, has_social: !!(x.instagram || x.facebook), rating: x.rating, reviews: x.reviews }} />
                   {x.why && <p className="find-why">{x.why}</p>}
                 </div>
-                {x.maps_url && <a className="icon-btn" href={x.maps_url} target="_blank" rel="noreferrer noopener" title="Open listing" onClick={(e) => e.stopPropagation()}><Icon name="external" size={15} /></a>}
+                {x.maps_url && (x.listing === "Google Maps"
+                  ? <a className="maps-src" href={x.maps_url} target="_blank" rel="noreferrer noopener" translate="no" onClick={(e) => e.stopPropagation()}><Icon name="pin" size={13} />Google Maps</a>
+                  : <a className="icon-btn" href={x.maps_url} target="_blank" rel="noreferrer noopener" title="Open listing" onClick={(e) => e.stopPropagation()}><Icon name="external" size={15} /></a>)}
               </label>
             ))}
-            <div className="tiny faint">Found by Claude from public listings. Check details before you call: listings can be out of date.</div>
+            <div className="tiny faint">Found by {who} from public listings. Check details before you call: listings can be out of date.</div>
           </div>
         )
       ) : (
@@ -604,7 +606,7 @@ function FindModal({ ai, market, manage, onClose, onImported }) {
   );
 }
 
-// ------------------------------------------------------------------ searches Claude runs by itself
+// ------------------------------------------------------------------ searches the AI runs by itself
 const BLANK_SEARCH = { need: "website", category: "Any small business", location: "", count: 10, days: "01234", owner_id: "", is_active: true };
 
 function AutoSearchModal({ onClose }) {
@@ -619,7 +621,7 @@ function AutoSearchModal({ onClose }) {
 
   const save = async () => {
     const body = { ...form, location: form.location.trim() || null, owner_id: form.owner_id ? Number(form.owner_id) : null };
-    const r = await run(() => api(`/companies/${cid}/prospects/searches${form.id ? `/${form.id}` : ""}`, { method: form.id ? "PATCH" : "POST", body }), form.id ? "Search saved" : "Claude will run this search by itself");
+    const r = await run(() => api(`/companies/${cid}/prospects/searches${form.id ? `/${form.id}` : ""}`, { method: form.id ? "PATCH" : "POST", body }), form.id ? "Search saved" : "The AI will run this search by itself");
     if (r) { setForm(null); data.reload(); }
   };
   const toggle = async (x) => { await run(() => api(`/companies/${cid}/prospects/searches/${x.id}`, { method: "PATCH", body: { ...toForm(x), is_active: !x.is_active, location: x.location || null, owner_id: x.owner?.id || null } }), x.is_active ? "Paused" : "Turned on"); data.reload(); };
@@ -639,11 +641,11 @@ function AutoSearchModal({ onClose }) {
 
   return (
     <Modal wide className="job-modal" title={form ? (form.id ? "Edit automatic search" : "New automatic search") : "Automatic searches"} icon="refresh"
-      sub={form ? "Claude runs this once a day on the days you pick, adds new businesses to Found, and tells the owner." : `Claude looks for new clients across the ${d?.region || "US"} every day by itself. New businesses land in Found.`}
+      sub={form ? "It runs once a day on the days you pick, adds new businesses to Found, and tells the owner." : `${d?.ai_names?.find || "The AI"} looks for new clients across the ${d?.region || "US"} every day by itself. New businesses land in Found.`}
       onClose={onClose}
       footer={form ? <><button className="btn" onClick={() => setForm(null)}>Back</button><span className="grow" /><button className="btn primary" disabled={busy || form.category.trim().length < 2} onClick={save}><Icon name="check" />{form.id ? "Save" : "Start searching"}</button></>
         : <><button className="btn" onClick={onClose}>Close</button><span className="grow" /><button className="btn primary" onClick={() => setForm({ ...BLANK_SEARCH })}><Icon name="plus" />New search</button></>}>
-      {d && !d.ai && <div className="claude-err" style={{ marginBottom: 14 }}><Icon name="alert" size={15} /><span>The Claude helper is off, so these won't run yet. Add <code>ANTHROPIC_API_KEY</code> to <code>backend/.env</code> and restart the server and worker.</span></div>}
+      {d && !d.ai && <div className="claude-err" style={{ marginBottom: 14 }}><Icon name="alert" size={15} /><span>The AI helper is off, so these won't run yet. Add <code>GEMINI_API_KEY</code> or <code>ANTHROPIC_API_KEY</code> to <code>backend/.env</code> and restart the server and worker.</span></div>}
       {form ? (
         <div className="form-grid">
           <div className="field full"><span>Look for businesses with</span>
@@ -659,7 +661,7 @@ function AutoSearchModal({ onClose }) {
           </div>
           <div className="field full"><span>Where</span>
             <input className="input" value={form.location} onChange={set("location")} placeholder="Leave empty for anywhere in the US" />
-            <small className="help">{form.location.trim() ? "Claude searches this place every time." : "Claude moves to a different US city each run: Atlanta, Houston, Dallas, Charlotte, Phoenix and 45 more."}</small>
+            <small className="help">{form.location.trim() ? "It searches this place every time." : "It moves to a different US city each run: Atlanta, Houston, Dallas, Charlotte, Phoenix and 45 more."}</small>
           </div>
           <Field label="Days">
             <div className="day-pick">{DAYS.map((x, i) => <button type="button" key={x} className={form.days.includes(String(i)) ? "on" : ""} aria-pressed={form.days.includes(String(i))} onClick={() => flipDay(i)}>{x}</button>)}</div>
@@ -668,7 +670,7 @@ function AutoSearchModal({ onClose }) {
           <Field label="Give new prospects to" className="full"><select className="select" value={form.owner_id} onChange={set("owner_id")}><option value="">Nobody (I'll get the alert)</option>{(members.data || []).map((m) => <option key={m.user.id} value={m.user.id}>{m.user.full_name}</option>)}</select></Field>
         </div>
       ) : data.loading && !d ? <Loading /> : !d?.searches.length ? (
-        <Empty title="No automatic searches yet">Add one and Claude will look for new clients every day: for example, any small business with no website, anywhere in the US.</Empty>
+        <Empty title="No automatic searches yet">Add one and the AI will look for new clients every day: for example, any small business with no website, anywhere in the US.</Empty>
       ) : (
         <div className="auto-list">
           {d.searches.map((x) => (
@@ -693,7 +695,7 @@ function AutoSearchModal({ onClose }) {
               </MoreMenu>
             </div>
           ))}
-          <div className="tiny faint">Each run uses Claude's web search (up to 12 searches) and costs roughly a few cents to about $1 on your Claude account. Runs happen in the background worker, once a day per search.</div>
+          <div className="tiny faint">Each run is one AI web search. With Gemini, Google includes some free searches each month, then charges per search; with Claude, a run costs roughly a few cents to about $1. Runs happen in the background worker, once a day per search.</div>
         </div>
       )}
     </Modal>

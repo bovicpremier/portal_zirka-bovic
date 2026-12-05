@@ -1,12 +1,14 @@
-"""Claude helper for the Prospects page.
+"""AI helper for the Prospects page, using Claude and/or Gemini.
 
 Two jobs:
-  * find_prospects: search the web for local businesses with no website (Claude's
-    web search tool), then pull the results into a clean list.
+  * find_prospects: search the web for businesses that need marketing help, then pull the
+    results into a clean list. Gemini by default (Google Maps + Google Search grounding).
   * draft_outreach: write a call script, walk-in pitch, email or DM for one prospect.
+    Claude by default.
 
-Turned on by ANTHROPIC_API_KEY in backend/.env. Every failure becomes an AIError whose
-message is safe to show to the person using the portal.
+Turned on by ANTHROPIC_API_KEY and/or GEMINI_API_KEY in backend/.env. AI_FIND_PROVIDER and
+AI_WRITE_PROVIDER pick who does each job; if that one is missing or fails, the other is used.
+Every failure becomes an AIError whose message is safe to show to the person using the portal.
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ import logging
 import anthropic
 
 from ..config import get_settings
+from . import gemini
 
 log = logging.getLogger(__name__)
 
@@ -30,12 +33,49 @@ class AIError(Exception):
     """A problem with the AI helper, worded for the end user."""
 
 
-def enabled() -> bool:
+NAMES = {"claude": "Claude", "gemini": "Gemini"}
+
+
+def claude_enabled() -> bool:
     return bool(get_settings().anthropic_api_key)
 
 
+def enabled() -> bool:
+    return claude_enabled() or gemini.enabled()
+
+
+def providers(job: str) -> list[str]:
+    """Who does this job ("find" or "write"), in order: the chosen one first, the other as fallback."""
+    st = get_settings()
+    first = (st.ai_find_provider if job == "find" else st.ai_write_provider).lower()
+    order = [first, "gemini" if first == "claude" else "claude"]
+    on = {"claude": claude_enabled(), "gemini": gemini.enabled()}
+    return [p for p in order if on.get(p)]
+
+
+def names() -> dict:
+    """Display names of the AI doing each job right now, e.g. {"find": "Gemini", "write": "Claude"}."""
+    return {job: (NAMES[providers(job)[0]] if providers(job) else None) for job in ("find", "write")}
+
+
+def _fallback(job: str, run):
+    """Try each provider for a job in turn; raise the last error if they all fail."""
+    order = providers(job)
+    if not order:
+        raise AIError("The AI helper is off. Add ANTHROPIC_API_KEY or GEMINI_API_KEY to backend/.env and restart the server.")
+    last = None
+    for prov in order:
+        try:
+            return run(prov)
+        except AIError as e:
+            last = e
+            if prov != order[-1]:
+                log.warning("%s failed for %s (%s); trying %s", NAMES[prov], job, e, NAMES[order[-1]])
+    raise last
+
+
 def _client() -> anthropic.Anthropic:
-    if not enabled():
+    if not claude_enabled():
         raise AIError("The AI helper is off. Add ANTHROPIC_API_KEY to backend/.env and restart the server.")
     return anthropic.Anthropic(api_key=get_settings().anthropic_api_key, timeout=240.0, max_retries=2)
 
@@ -138,6 +178,10 @@ US_METROS = [
 
 def find_prospects(category: str, area: str, count: int, skip_names: list[str], need: str = "website") -> list[dict]:
     """Search the web for US businesses that need marketing help: no website, no social media, or hiring for it."""
+    return _fallback("find", lambda prov: _find(prov, category, area, count, skip_names, need))
+
+
+def _find(prov: str, category: str, area: str, count: int, skip_names: list[str], need: str) -> list[dict]:
     region = get_settings().search_region
     where = area.strip() if area and area.strip() else f"cities across the {region} (spread them out, several different cities)"
     what, how = NEEDS.get(need, NEEDS["website"])
@@ -153,25 +197,21 @@ def find_prospects(category: str, area: str, count: int, skip_names: list[str], 
         "Only include businesses you actually found in search results; never invent details. Leave anything you could "
         f"not find blank.\n\nWe already have these, so leave them out: {skip}"
     )
-    tools = [{"type": "web_search_20260209", "name": "web_search", "max_uses": 12,
-              "user_location": {"type": "approximate", "country": "US"}}]
-    messages = [{"role": "user", "content": prompt}]
-    resp = None
-    for _ in range(4):  # a long search can pause; send it back to let it finish
-        resp = _call(max_tokens=16000, tools=tools, messages=messages, output_config={"effort": "medium"})
-        if resp.stop_reason != "pause_turn":
-            break
-        messages = messages + [{"role": "assistant", "content": resp.content}]
-    findings = _text(resp) if resp else ""
+    if prov == "gemini":
+        findings, sources = gemini.research(prompt, use_maps=need != "hiring")
+        extract = gemini._json
+    else:
+        findings, sources, extract = _claude_research(prompt), [], _json
     if not findings:
-        raise AIError("Claude didn't find any businesses this time. Try another area or category.")
+        raise AIError(f"{NAMES[prov]} didn't find any businesses this time. Try another area or category.")
 
-    data = _json(
+    data = extract(
         "You turn research notes about local businesses into a clean list. Copy facts exactly; leave unknown fields "
         "empty (or 0 for reviews). Do not add businesses that are not in the notes.",
         f"Research notes:\n\n{findings}",
         FOUND_SCHEMA,
     )
+    places = {_key(c["name"]): c for c in sources if c["source"] == "Google Maps"}
     out = []
     for b in data.get("businesses", [])[:count]:
         name = (b.get("name") or "").strip()
@@ -186,9 +226,29 @@ def find_prospects(category: str, area: str, count: int, skip_names: list[str], 
             "address": b.get("address", "")[:300], "phone": b.get("phone", "")[:50], "website": b.get("website", "")[:500],
             "instagram": b.get("instagram", "")[:300], "facebook": b.get("facebook", "")[:300],
             "rating": rating, "reviews": b.get("reviews") or None, "maps_url": b.get("source_url", "")[:800],
-            "why": b.get("why", "")[:500],
+            "why": b.get("why", "")[:500], "found_by": NAMES[prov],
         })
+        place = places.get(_key(name))
+        if place:  # Google Maps results must link back to their Google Maps place
+            out[-1]["maps_url"], out[-1]["listing"] = place["url"][:800], "Google Maps"
     return out
+
+
+def _key(name: str) -> str:
+    return "".join(ch for ch in (name or "").lower() if ch.isalnum())
+
+
+def _claude_research(prompt: str) -> str:
+    tools = [{"type": "web_search_20260209", "name": "web_search", "max_uses": 12,
+              "user_location": {"type": "approximate", "country": "US"}}]
+    messages = [{"role": "user", "content": prompt}]
+    resp = None
+    for _ in range(4):  # a long search can pause; send it back to let it finish
+        resp = _call(max_tokens=16000, tools=tools, messages=messages, output_config={"effort": "medium"})
+        if resp.stop_reason != "pause_turn":
+            break
+        messages = messages + [{"role": "assistant", "content": resp.content}]
+    return _text(resp) if resp else ""
 
 
 # ------------------------------------------------------------------ drafting outreach
@@ -230,7 +290,8 @@ def draft_outreach(agency: str, sender: str, prospect: dict, history: list[str],
     )
     user = (f"Write {CHANNELS[channel]}.\n\nThe business:\n{json.dumps(prospect, indent=1)}\n\n"
             + ("What has happened so far (newest first):\n" + "\n".join(f"- {h}" for h in history) if history else "We haven't contacted them yet."))
-    out = _json(system, user, DRAFT_SCHEMA, effort="low", max_tokens=6000)
+    out = _fallback("write", lambda prov: gemini._json(system, user, DRAFT_SCHEMA) if prov == "gemini"
+                    else _json(system, user, DRAFT_SCHEMA, effort="low", max_tokens=6000))
     if channel != "email":
         out["subject"] = ""
     return out

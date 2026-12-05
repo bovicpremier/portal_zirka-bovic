@@ -1,4 +1,4 @@
-"""Adding Claude's search results to Prospects, and the saved searches Claude runs by itself.
+"""Adding AI search results to Prospects, and the saved searches the AI runs by itself.
 
 The background worker calls run_due() every pass; it runs at most a couple of searches each
 time (each takes a minute or two), once per saved search per day, on the days chosen.
@@ -88,7 +88,7 @@ def next_location(s: LeadSearch) -> str:
 
 
 def run_search(db: Session, s: LeadSearch, by_user_id: int | None = None) -> dict:
-    """Run one saved search now: ask Claude, add new prospects, tell the owner."""
+    """Run one saved search now: ask the AI (Gemini or Claude), add new prospects, tell the owner."""
     company = db.get(Company, s.company_id)
     where = next_location(s)
     s.last_run_at = utcnow()
@@ -114,7 +114,7 @@ def run_search(db: Session, s: LeadSearch, by_user_id: int | None = None) -> dic
     if added and tell:
         user = db.get(User, tell)
         notify(db, company=company, recipients=[user], event="prospects_found",
-               title=f"Claude found {len(added)} new prospect{'s' if len(added) != 1 else ''}",
+               title=f"{found[0].get('found_by') or 'AI'} found {len(added)} new prospect{'s' if len(added) != 1 else ''}",
                body=f"{s.category} in {where} with {NEED_LABEL.get(s.need, s.need)}", link=f"/c/{company.id}/prospects")
     db.commit()
     return {"added": len(added), "skipped": len(skipped), "location": where, "error": None}
