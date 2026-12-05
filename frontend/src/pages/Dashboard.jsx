@@ -13,6 +13,16 @@ export default function Dashboard() {
   return can("reports.view") ? <ManagerDashboard /> : <WorkerHome />;
 }
 
+const PROTECTION_EVENTS = {
+  copy: "tried to copy text (blocked)", screenshot_key: "pressed a screenshot key (blocked)", print: "tried to print (blocked)",
+  save_key: "tried to save the page (blocked)", devtools_key: "tried to open developer tools (blocked)", context_menu: "right-clicked (blocked)",
+};
+function activityLabel(a) {
+  const [scope, verb] = [a.action.split(".")[0], a.action.split(".").pop()];
+  if (scope === "protection" && PROTECTION_EVENTS[verb]) return PROTECTION_EVENTS[verb];
+  return `${titleCase(verb)}${a.entity_type ? ` · ${a.entity_type}` : ""}`;
+}
+
 function greeting() {
   const h = new Date().getHours();
   return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
@@ -137,7 +147,7 @@ function ManagerDashboard() {
               <ul className="list">{data.recent_activity.map((a) => (
                 <li key={a.id} className="row" style={{ alignItems: "flex-start" }}>
                   <Avatar user={a.actor || { full_name: "System", id: 0 }} />
-                  <div className="grow small"><b>{a.actor?.full_name || "System"}</b> <span className="muted">{titleCase(a.action.split(".").pop())} {a.entity_type ? `· ${a.entity_type}` : ""}</span>{a.summary && <div className="faint" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.summary}</div>}<div className="faint">{relTime(a.created_at)}</div></div>
+                  <div className="grow small"><b>{a.actor?.full_name || "System"}</b> <span className="muted">{activityLabel(a)}</span>{a.summary && <div className="faint" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.summary}</div>}<div className="faint">{relTime(a.created_at)}</div></div>
                 </li>))}</ul>
             </Card>
           </div>

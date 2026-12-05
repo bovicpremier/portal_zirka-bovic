@@ -109,9 +109,9 @@ export default function WorkerHome() {
             {c.overdue > 0 && <button className="bad" onClick={() => setFilter("todo")}><b>{c.overdue}</b><span>Overdue</span></button>}
           </div>
         </div>
-        <Link to={`/c/${cid}/performance`} className="hero-score" title="See my performance">
-          <ScoreRing value={perf.score} />
-          <div><div className="level" style={{ "--lv": level.color }}>{level.label}</div><div className="small" style={{ opacity: .8 }}>{perf.avg_rating ? <><Stars value={perf.avg_rating} /> {perf.avg_rating}/5</> : "No ratings yet"}</div></div>
+        <Link to={`/c/${cid}/performance`} className={`hero-score ${perf.score == null ? "empty" : ""}`} title="See my performance">
+          {perf.score == null ? <span className="hero-score-ico"><Icon name="chart" size={22} /></span> : <ScoreRing value={perf.score} />}
+          <div><div className="level" style={{ "--lv": level.color }}>{level.label}</div><div className="small" style={{ opacity: .8 }}>{perf.avg_rating ? <><Stars value={perf.avg_rating} /> {perf.avg_rating}/5</> : "Your score appears after your first review"}</div></div>
         </Link>
       </section>
 

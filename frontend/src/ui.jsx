@@ -181,6 +181,7 @@ export function Field({ label, help, children, className = "" }) {
   return <label className={`field ${className}`}><span>{label}</span>{children}{help && <small className="help">{help}</small>}</label>;
 }
 export function Tabs({ tabs, value, onChange }) {
+  if (tabs.length < 2) return null;
   return (
     <div className="tabs" role="tablist">
       {tabs.map((t) => (

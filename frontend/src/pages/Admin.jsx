@@ -140,7 +140,7 @@ function Users() {
               <td className="small">{u.memberships.map((m) => <div key={m.company_id}>{m.company} · <span className="muted">{m.role.replace(/_/g, " ")}</span>{!m.is_active && " (inactive)"}</div>)}{!u.memberships.length && <span className="faint">—</span>}</td>
               <td>{u.totp_enabled ? <span className="pill ok">On</span> : <span className="pill">Off</span>}</td>
               <td className="small muted">{u.last_login_at ? relTime(u.last_login_at) : "Never"}</td>
-              <td style={{ textAlign: "right" }} className="nowrap">{!u.is_super_admin && <>
+              <td style={{ textAlign: "right" }} className="row-actions">{!u.is_super_admin && <>
                 {u.is_banned
                   ? <button className="btn sm" onClick={async () => { await run(() => api(`/admin/users/${u.id}/unban`, { method: "POST" }), `${u.full_name} can sign in again`); reload(); }}>Lift ban</button>
                   : <button className="btn sm danger" onClick={() => setBanning(u)}><Icon name="ban" />Ban</button>}{" "}

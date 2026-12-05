@@ -26,6 +26,15 @@ function PerformanceSummary({ data }) {
   const level = levelFor(data.score);
   const measured = data.breakdown.filter((b) => b.value != null);
   const weakest = measured.length ? measured.reduce((a, b) => (b.value < a.value ? b : a)) : null;
+  if (!measured.length) return (
+    <section className="perf-hero empty enter">
+      <span className="hero-score-ico"><Icon name="chart" size={24} /></span>
+      <div className="grow">
+        <div className="level">No score yet</div>
+        <p style={{ margin: "4px 0 0" }}>Your score appears once your first piece of work has been reviewed. Upload on time and act on feedback to start strong.</p>
+      </div>
+    </section>
+  );
   return (
     <section className="perf-hero enter" style={{ "--lv": level.color }}>
       <ScoreRing value={data.score} />
@@ -121,10 +130,9 @@ function Individual({ userId }) {
       </PageHead>
       <PerformanceSummary data={data} />
       <div className="grid g-main" style={{ marginBottom: 16 }}>
-        <Card title="Score breakdown">
-          <div className="row" style={{ gap: 24, alignItems: "flex-start", flexWrap: "wrap" }}>
-            <ScoreRing value={data.score} />
-            <div className="grow" style={{ minWidth: 260 }}>
+        {data.breakdown.some((b) => b.value != null) && <Card title="Score breakdown">
+          <div>
+            <div>
               <table className="data" style={{ fontSize: 13 }}>
                 <thead><tr><th>Metric</th><th className="num">Value</th><th className="num">Weight</th><th className="num">Points</th></tr></thead>
                 <tbody>{data.breakdown.map((b) => (
@@ -136,7 +144,7 @@ function Individual({ userId }) {
               </table>
             </div>
           </div>
-        </Card>
+        </Card>}
         <Card title="Workload">
           <HBars rows={[
             { label: "Assigned", value: data.total_assigned }, { label: "Completed", value: data.completed, color: "var(--ok)" },

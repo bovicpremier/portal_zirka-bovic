@@ -20,7 +20,7 @@ function Layout({ children }) {
       </aside>
       <main className="auth-form">
         <div className="auth-mobile-brands" aria-hidden="true">
-          <img src="/logos/zirka-mark.png" alt="" /><img src="/logos/bovic-mark.png" alt="" />
+          <span className="dark"><img src="/logos/zirka-logo.png" alt="" /></span><span><img src="/logos/bovic-logo.png" alt="" /></span>
         </div>
         {children}
       </main>
