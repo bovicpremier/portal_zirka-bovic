@@ -5,6 +5,7 @@ import App from "./App";
 import { SessionProvider } from "./session";
 import { Celebration, ToastProvider } from "./ui";
 import { ConnectionBanner, TopProgress } from "./net";
+import { Seasonal } from "./season";
 import "./styles.css";
 
 createRoot(document.getElementById("root")).render(
@@ -15,6 +16,7 @@ createRoot(document.getElementById("root")).render(
           <TopProgress />
           <ConnectionBanner />
           <Celebration />
+          <Seasonal />
           <App />
         </ToastProvider>
       </SessionProvider>

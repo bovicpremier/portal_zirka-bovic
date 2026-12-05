@@ -5,6 +5,7 @@ import { setSignOutReason, useLiveEvents, useSession, WorkspaceCtx } from "../se
 import { ProtectionLayer } from "../protection";
 import { AgreementGate } from "./Agreement";
 import { Avatar, Icon, relTime, useToast } from "../ui";
+import { SnowToggle } from "../season";
 
 function readableInk(hex) {
   const h = (hex || "#000").replace("#", "");
@@ -181,12 +182,13 @@ export default function Shell({ admin = false }) {
             </form>
           ) : <div className="grow" />}
           <div className="grow" />
+          <SnowToggle Icon={Icon} />
           <button className="icon-btn" onClick={toggleTheme} aria-label="Toggle dark mode" title="Toggle theme"><Icon name={theme === "dark" ? "sun" : "moon"} /></button>
           <button className="icon-btn" onClick={() => setNotifOpen(!notifOpen)} aria-label={`Notifications (${unread} unread)`}>
             <Icon name="bell" />{unread > 0 && <span className="dot">{unread > 99 ? "99+" : unread}</span>}
           </button>
           <div style={{ position: "relative" }}>
-            <button className="btn ghost" style={{ padding: "0 6px" }} onClick={() => setUserMenu(!userMenu)} aria-haspopup="menu"><Avatar user={user} /><span className="hide-sm" style={{ fontWeight: 550 }}>{user.full_name.split(" ")[0]}</span></button>
+            <button className="btn ghost user-chip" style={{ padding: "0 6px" }} onClick={() => setUserMenu(!userMenu)} aria-haspopup="menu"><Avatar user={user} /><span className="hide-sm" style={{ fontWeight: 550 }}>{user.full_name.split(" ")[0]}</span></button>
             {userMenu && (
               <div className="ws-menu" style={{ left: "auto", right: 0, width: 220 }} role="menu">
                 <div style={{ padding: "6px 8px 8px" }}><div style={{ fontWeight: 600 }}>{user.full_name}</div><div className="small faint">{user.email}</div></div>

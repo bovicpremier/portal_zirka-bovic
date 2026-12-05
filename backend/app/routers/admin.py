@@ -9,8 +9,8 @@ from .. import serializers as ser
 from ..db import get_db
 from ..deps import require_super_admin
 from ..models import AuditLog, Company, EmailOutbox, Job, JobStatus, Membership, Project, StoredFile, Submission, SubmissionStatus, User, utcnow
-from ..schemas import BanIn, CompanyCreate, CompanyUpdate, ProtectionIn
-from ..services import audit, protection
+from ..schemas import BanIn, CompanyCreate, CompanyUpdate, ProtectionIn, ThemeIn
+from ..services import audit, protection, theme
 from ..services.bootstrap import seed_company_defaults
 from ..services.realtime import queue_push
 from .auth import ban_message
@@ -204,3 +204,17 @@ def retry_email(email_id: int, user: User = Depends(require_super_admin), db: Se
     e.status, e.attempts, e.send_after = "pending", 0, utcnow()
     db.commit()
     return {"ok": True}
+
+
+@router.get("/theme")
+def get_theme(user: User = Depends(require_super_admin), db: Session = Depends(get_db)):
+    return theme.current(db)
+
+
+@router.put("/theme")
+def put_theme(body: ThemeIn, request: Request, user: User = Depends(require_super_admin), db: Session = Depends(get_db)):
+    before = theme.get_mode(db)
+    out = theme.set_mode(db, body.mode, user.id)
+    audit.record(db, "system.theme_updated", actor_id=user.id, entity_type="system", summary=f"Seasonal theme: {before} → {body.mode}")
+    db.commit()
+    return out

@@ -267,3 +267,7 @@ class EmailTemplateIn(BaseModel):
 
 
 SubmissionStageT = SubmissionStage
+
+
+class ThemeIn(BaseModel):
+    mode: Literal["auto", "on", "off"]

@@ -32,7 +32,7 @@ from ..security import (
     verify_password,
     verify_totp,
 )
-from ..services import agreement, audit, avatar, protection
+from ..services import agreement, audit, avatar, protection, theme
 from ..services.notify import enqueue_email
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -75,6 +75,7 @@ def session_payload(db: Session, user: User) -> dict:
         "user": {**ser.user_brief(user), "phone": user.phone, "bio": user.bio, "timezone": user.timezone,
                  "is_super_admin": user.is_super_admin, "totp_enabled": user.totp_enabled, "created_at": user.created_at},
         "workspaces": workspaces,
+        "theme": theme.current(db),
     }
 
 

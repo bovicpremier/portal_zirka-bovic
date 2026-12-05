@@ -799,3 +799,63 @@ table.data tbody tr:nth-child(n+8), .list > li:nth-child(n+8) { animation-delay:
 .photo-progress { position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); transform: rotate(-90deg); }
 .photo-progress circle { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 295; transition: stroke-dashoffset .2s; }
 @media (max-width: 560px) { .photo-picker { flex-direction: column; text-align: center; } .photo-picker .row { justify-content: center; } }
+
+/* =================== Christmas theme =================== */
+:root { --snow: #A9BEDB; --xmas-red: #D2333F; --xmas-green: #1E8A4C; --xmas-gold: #F2B01E; --xmas-blue: #3B82D6; }
+:root[data-theme="dark"] { --snow: #FFFFFF; }
+.snowfall { position: fixed; inset: 0; z-index: 45; pointer-events: none; }
+
+/* string lights hanging under the top bar */
+[data-season="christmas"] .topbar::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -9px; height: 14px; pointer-events: none;
+  background:
+    radial-gradient(circle at 12px 8px, var(--xmas-red) 3.6px, transparent 4.2px),
+    radial-gradient(circle at 42px 10px, var(--xmas-gold) 3.6px, transparent 4.2px),
+    radial-gradient(circle at 72px 8px, var(--xmas-green) 3.6px, transparent 4.2px),
+    radial-gradient(circle at 102px 10px, var(--xmas-blue) 3.6px, transparent 4.2px),
+    radial-gradient(ellipse 15px 4px at 27px 2px, transparent 3.2px, color-mix(in srgb, var(--text) 35%, transparent) 3.4px, transparent 4.4px),
+    radial-gradient(ellipse 15px 4px at 57px 2px, transparent 3.2px, color-mix(in srgb, var(--text) 35%, transparent) 3.4px, transparent 4.4px),
+    radial-gradient(ellipse 15px 4px at 87px 2px, transparent 3.2px, color-mix(in srgb, var(--text) 35%, transparent) 3.4px, transparent 4.4px),
+    radial-gradient(ellipse 15px 4px at 117px 2px, transparent 3.2px, color-mix(in srgb, var(--text) 35%, transparent) 3.4px, transparent 4.4px);
+  background-size: 120px 14px; background-repeat: repeat-x;
+  filter: drop-shadow(0 0 3px rgba(255, 210, 120, .55));
+  animation: twinkle 2.6s ease-in-out infinite;
+}
+@keyframes twinkle { 0%, 100% { opacity: 1; filter: drop-shadow(0 0 4px rgba(255, 210, 120, .7)); } 50% { opacity: .72; filter: drop-shadow(0 0 1px rgba(255, 210, 120, .3)); } }
+
+/* Santa hat on your avatar in the top bar */
+.user-chip { position: relative; }
+[data-season="christmas"] .user-chip::before {
+  content: ""; position: absolute; left: 3px; top: -9px; width: 30px; height: 24px; z-index: 2; pointer-events: none; transform: rotate(-16deg);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 36'%3E%3Cpath d='M6 28 C8 12 18 3 30 4 C36 5 40 10 39 16 L34 13 C30 20 30 24 32 28 Z' fill='%23D2333F'/%3E%3Crect x='3' y='26' width='32' height='8' rx='4' fill='%23fff'/%3E%3Ccircle cx='38' cy='17' r='5' fill='%23fff'/%3E%3C/svg%3E") no-repeat center / contain;
+  filter: drop-shadow(0 1px 1px rgba(0,0,0,.25));
+}
+
+/* festive badge */
+.festive-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; margin-left: 8px; border-radius: 999px; vertical-align: middle;
+  font-size: 11px; letter-spacing: .04em; text-transform: none; font-weight: 650;
+  color: #fff; background: linear-gradient(90deg, var(--xmas-red), #B0242F); box-shadow: 0 4px 12px -6px rgba(210, 51, 63, .8); }
+.festive-badge svg { color: #CFF5DA; }
+.auth-art .festive-badge { margin: 0 0 16px; font-size: 12.5px; padding: 5px 12px 5px 10px; }
+
+/* worker banner: a snowy edge along the bottom */
+[data-season="christmas"] .hero { padding-bottom: 34px; }
+[data-season="christmas"] .hero-main::after { content: none; }
+[data-season="christmas"] .hero > .hero-snow,
+[data-season="christmas"] .hero::after {
+  content: ""; position: absolute; height: 22px; inset: auto 0 -1px 0; opacity: .95; pointer-events: none; z-index: 1; animation: none;
+  background: radial-gradient(circle at 10px 22px, #fff 12px, transparent 12.5px) 0 0 / 34px 22px repeat-x,
+              radial-gradient(circle at 26px 24px, #fff 10px, transparent 10.5px) 0 0 / 34px 22px repeat-x;
+}
+
+/* sidebar: a soft festive glow at the bottom */
+[data-season="christmas"] .sidebar { background-image: radial-gradient(ellipse 120% 40% at 50% 105%, color-mix(in srgb, var(--xmas-red) 22%, transparent), transparent 70%); }
+
+/* snow toggle */
+.snow-toggle.on { color: var(--xmas-blue); }
+.snow-toggle.on svg { animation: snow-spin 6s linear infinite; }
+@keyframes snow-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-season="christmas"] .topbar::after, .snow-toggle.on svg { animation: none; }
+}

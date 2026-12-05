@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { takeSignOutReason, useSession } from "../session";
-import { Field, PasswordInput } from "../ui";
+import { Field, Icon, PasswordInput } from "../ui";
+import { FestiveBadge } from "../season";
 
 function Layout({ children }) {
   return (
@@ -13,6 +14,7 @@ function Layout({ children }) {
           <div className="auth-logo light"><img src="/logos/bovic-logo.png" alt="Bovic Premier Cleaning & Painting" /></div>
         </div>
         <div>
+          <FestiveBadge Icon={Icon} text="Season's greetings from ZIRKA & BOVIC" />
           <h2>Every assignment, review and approval — in one place.</h2>
           <p style={{ opacity: .65, maxWidth: 460, marginTop: 14 }}>The workforce portal for staff, freelancers and project teams across both companies.</p>
         </div>

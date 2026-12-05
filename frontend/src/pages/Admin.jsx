@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useSession } from "../session";
 import { Avatar, Card, Empty, Field, Icon, Loading, Modal, PageHead, Segmented, fmtBytes, fmtDate, fmtDateTime, relTime, useAction, useAsync } from "../ui";
 import { AuditTable } from "./Reports";
+import { refreshSeason } from "../season";
 import { WsMark } from "./Shell";
 
 export default function Admin() {
@@ -265,11 +266,36 @@ function Emails() {
   );
 }
 
+const THEME_MODES = [{ value: "auto", label: "Auto" }, { value: "on", label: "On" }, { value: "off", label: "Off" }];
+function SeasonalTheme() {
+  const { data, setData } = useAsync(() => api("/admin/theme"), []);
+  const [run, busy] = useAction();
+  const save = async (mode) => {
+    const r = await run(() => api("/admin/theme", { method: "PUT", body: { mode } }), mode === "off" ? "Christmas theme turned off" : "Christmas theme updated").catch(() => null);
+    if (r) { setData(r); refreshSeason(); }
+  };
+  return (
+    <Card title="Christmas theme" sub="Snowfall, twinkling lights and festive greetings for everyone on both portals." style={{ marginBottom: 16 }}
+      actions={data && <div style={{ opacity: busy ? 0.6 : 1 }}><Segmented options={THEME_MODES} value={data.mode} onChange={save} /></div>}>
+      {!data ? <Loading rows={1} /> : (
+        <div className="row" style={{ gap: 10 }}>
+          <span className={`pill ${data.season ? "ok" : ""}`}>{data.season ? "Showing now" : "Not showing"}</span>
+          <span className="small muted">
+            {data.mode === "auto" ? "Auto shows it from 1 December to 6 January." : data.mode === "on" ? "Always on until you change it." : "Off for everyone."}
+            {" "}People can still switch the snow off for themselves with the snowflake button in the top bar.
+          </span>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function System() {
   const { data } = useAsync(() => api("/admin/overview"), []);
   return (
     <>
       <PageHead eyebrow="Organisation" title="System" sub="Infrastructure configured through environment variables — see the deployment guide." />
+      <SeasonalTheme />
       <div className="grid g-2">
         <Card title="Storage">{data ? <><div className="stat" style={{ padding: 0 }}><span className="value">{fmtBytes(data.totals.storage_bytes)}</span><span className="hint">stored across both companies</span></div><p className="small muted">Files are stored privately (local disk or S3-compatible object storage, set via <span className="mono">STORAGE_BACKEND</span>). Downloads require authorisation and are audit-logged.</p></> : <Loading />}</Card>
         <Card title="Email"><p className="small muted" style={{ marginTop: 0 }}>Configure <span className="mono">SMTP_HOST</span>, <span className="mono">SMTP_USER</span>, <span className="mono">SMTP_PASSWORD</span> and <span className="mono">EMAIL_FROM_ADDRESS</span> for any SMTP or transactional provider (SES, Postmark, SendGrid, Mailgun). The worker delivers queued emails with retries.</p></Card>

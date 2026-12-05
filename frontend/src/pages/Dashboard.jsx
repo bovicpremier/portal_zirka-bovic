@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, download } from "../api";
 import { HBars, ScoreRing, TrendArea, WeeklyBars } from "../charts";
 import { useSession, useWorkspace } from "../session";
+import { seasonalGreeting } from "../season";
 import WorkerHome from "./WorkerHome";
 import {
   Avatar, Card, CountUp, Empty, Icon, JOB_STATUS, Loading, PageHead, Priority, StatusPill, SUB_STATUS, fmtDate, fmtDateTime, pct, relTime, titleCase, toDate, useAction, useAsync,
@@ -25,7 +26,7 @@ function activityLabel(a) {
 
 function greeting() {
   const h = new Date().getHours();
-  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  return seasonalGreeting(h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening");
 }
 
 function DeadlineCell({ job }) {

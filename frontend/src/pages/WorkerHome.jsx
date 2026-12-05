@@ -3,13 +3,14 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { ScoreRing } from "../charts";
 import { useSession, useWorkspace } from "../session";
+import { FestiveBadge, seasonalGreeting } from "../season";
 import { CountUp, DueChip, Empty, Icon, Loading, Modal, Priority, Stars, StatusTracker, fmtDate, relTime, trackState, useAction, useAsync } from "../ui";
 import { SubmitWork } from "./JobDetail";
 import { levelFor } from "./Performance";
 
 function greeting() {
   const h = new Date().getHours();
-  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  return seasonalGreeting(h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening");
 }
 
 const WORKABLE = ["assigned", "acknowledged", "in_progress", "revision_required", "overdue"];
@@ -99,7 +100,7 @@ export default function WorkerHome() {
     <>
       <section className="hero enter">
         <div className="hero-main">
-          <div className="eyebrow">{company.name}</div>
+          <div className="eyebrow">{company.name} <FestiveBadge Icon={Icon} /></div>
           <h1>{greeting()}, {user.full_name.split(" ")[0]}</h1>
           <p>{todo.length ? `You have ${todo.length} job${todo.length > 1 ? "s" : ""} to work on${c.overdue ? `, ${c.overdue} overdue` : ""}.` : review.length ? "All caught up. Your work is with your manager for review." : "You're all caught up. Nice work!"}</p>
           <div className="hero-stats">
