@@ -5,6 +5,7 @@ import Shell from "./pages/Shell";
 import { AcceptInvite, ForgotPassword, Login, ResetPassword } from "./pages/Auth";
 import Dashboard from "./pages/Dashboard";
 import Jobs from "./pages/Jobs";
+import Growth from "./pages/Growth";
 import JobDetail from "./pages/JobDetail";
 import ReviewCenter from "./pages/ReviewCenter";
 import { ProjectDetail, Projects } from "./pages/Projects";
@@ -60,6 +61,7 @@ export default function App() {
         <Route path="performance/:userId" element={<Performance />} />
         <Route path="messages" element={<Messages />} />
         <Route path="calendar" element={<CalendarPage />} />
+        <Route path="growth" element={<Growth />} />
         <Route path="reports" element={<Reports />} />
         <Route path="settings" element={<Settings />} />
       </Route>

@@ -26,6 +26,7 @@ ALL_PERMISSIONS = {
     "reports.view",
     "reports.export",
     "announcements.create",
+    "growth.manage",           # big pages, daily tasks and targets
     "audit.view",
 }
 
@@ -45,6 +46,7 @@ _MANAGER = _STAFF | {
     "reports.view",
     "reports.export",
     "announcements.create",
+    "growth.manage",
 }
 
 ROLE_PERMISSIONS: dict[Role, set[str]] = {

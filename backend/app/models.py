@@ -11,6 +11,7 @@ from datetime import date, datetime, timezone
 from sqlalchemy import (
     JSON,
     Boolean,
+    Column,
     Date,
     DateTime,
     Enum,
@@ -20,6 +21,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Table,
     Text,
     UniqueConstraint,
 )
@@ -524,3 +526,79 @@ class AppSetting(Base):
     value: Mapped[dict] = mapped_column(JSON)
     updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+# --------------------------------------------------------------------------- growth: big pages, daily tasks, targets
+class TargetPage(Base):
+    """A big account the team should engage with (comment, share, collaborate) to grow reach."""
+    __tablename__ = "target_pages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    platform: Mapped[str] = mapped_column(String(20))  # instagram | tiktok | facebook | x | linkedin | youtube | other
+    name: Mapped[str] = mapped_column(String(150))
+    handle: Mapped[str | None] = mapped_column(String(150))
+    url: Mapped[str | None] = mapped_column(String(500))
+    followers: Mapped[int | None] = mapped_column(Integer)
+    niche: Mapped[str | None] = mapped_column(String(100))
+    notes: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+routine_assignees = Table(
+    "routine_assignees", Base.metadata,
+    Column("routine_id", ForeignKey("routines.id", ondelete="CASCADE"), primary_key=True),
+    Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class Routine(Base):
+    """A daily task, e.g. "Engage with 10 posts from our big pages" or "Publish 2 posts"."""
+    __tablename__ = "routines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(20), default="engage")  # engage | post | other
+    platform: Mapped[str | None] = mapped_column(String(20))
+    quantity: Mapped[int] = mapped_column(Integer, default=1)
+    days: Mapped[str] = mapped_column(String(7), default="0123456")  # Mon=0 … Sun=6
+    page_ids: Mapped[list | None] = mapped_column(JSON)  # big pages to engage with
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    assignees: Mapped[list[User]] = relationship(secondary=routine_assignees, lazy="selectin")
+
+
+class TaskLog(Base):
+    """How much of a daily task one person did on one day."""
+    __tablename__ = "task_logs"
+    __table_args__ = (UniqueConstraint("routine_id", "user_id", "day", name="uq_task_log_day"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    routine_id: Mapped[int] = mapped_column(ForeignKey("routines.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    day: Mapped[date] = mapped_column(Date, index=True)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    links: Mapped[list | None] = mapped_column(JSON)
+    note: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class Goal(Base):
+    """A weekly or monthly target for one person or the whole team."""
+    __tablename__ = "goals"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)  # None = whole team
+    title: Mapped[str] = mapped_column(String(200))
+    metric: Mapped[str] = mapped_column(String(20))  # posts | engagements | tasks | custom
+    platform: Mapped[str | None] = mapped_column(String(20))
+    target: Mapped[int] = mapped_column(Integer)
+    period: Mapped[str] = mapped_column(String(10), default="month")  # week | month
+    manual_value: Mapped[int] = mapped_column(Integer, default=0)  # for custom goals, e.g. followers gained
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    user: Mapped[User | None] = relationship(foreign_keys=[user_id])

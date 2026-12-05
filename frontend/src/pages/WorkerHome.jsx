@@ -7,6 +7,7 @@ import { FestiveBadge, seasonalGreeting } from "../season";
 import { CountUp, DueChip, Empty, Icon, Loading, Modal, Priority, Stars, StatusTracker, fmtDate, relTime, trackState, useAction, useAsync } from "../ui";
 import { SubmitWork } from "./JobDetail";
 import { levelFor } from "./Performance";
+import { TodayMini } from "./Growth";
 
 function greeting() {
   const h = new Date().getHours();
@@ -115,6 +116,8 @@ export default function WorkerHome() {
           <div><div className="level" style={{ "--lv": level.color }}>{level.label}</div><div className="small" style={{ opacity: .8 }}>{perf.avg_rating ? <><Stars value={perf.avg_rating} /> {perf.avg_rating}/5</> : "Your score appears after your first review"}</div></div>
         </Link>
       </section>
+
+      <TodayMini cid={cid} onOpen={() => nav(`/c/${cid}/growth?tab=today`)} />
 
       <div className="grid g-main">
         <section>

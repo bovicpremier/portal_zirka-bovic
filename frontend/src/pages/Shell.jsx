@@ -159,6 +159,7 @@ export default function Shell({ admin = false }) {
             {can("jobs.review") && link(`${base}/review`, "checks", "Review center", reviewCount || null)}
             {link(`${base}/projects`, "folder", "Projects")}
             {link(`${base}/calendar`, "calendar", "Calendar")}
+            {link(`${base}/growth`, "target", "Growth")}
             <div className="nav-label">People</div>
             {link(`${base}/messages`, "chat", "Messages")}
             {link(`${base}/team`, "users", "Team")}
