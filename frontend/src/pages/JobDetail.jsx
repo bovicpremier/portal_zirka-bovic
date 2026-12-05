@@ -5,7 +5,7 @@ import { useWorkspace } from "../session";
 import {
   Avatar, Card, Empty, Field, FileChip, Icon, JOB_STATUS, JOB_TYPES, Loading, Modal, PageHead, Priority, StatusPill, StatusTracker, SUB_STATUS,
   fmtBytes, fmtDate, fmtDateTime, relTime, titleCase, useAction, useAsync,
-  LoadError,
+  LoadError, celebrate,
 } from "../ui";
 import { JobForm } from "./Jobs";
 
@@ -66,6 +66,7 @@ export function SubmitWork({ job, onDone, bare = false }) {
     setProgress(0);
     try {
       await upload(`/companies/${cid}/jobs/${job.id}/submissions`, form, setProgress);
+      celebrate(stage === "draft" ? "Draft submitted" : "Work submitted", "Your manager has been notified and will review it soon.");
       onDone();
     } catch (e) { setErr(e.message); setProgress(null); }
   };
@@ -115,7 +116,10 @@ function ReviewBox({ sub, onDone }) {
   const [note, setNote] = useState("");
   const [rating, setRating] = useState(0);
   const decide = (decision) => run(() => api(`/companies/${cid}/submissions/${sub.id}/review`, { method: "POST", body: { decision, note: note || null, rating: rating || null } }),
-    { approve: "Submission approved", revise: "Revision requested", reject: "Submission rejected" }[decision]).then(onDone).catch(() => {});
+    { approve: "Submission approved", revise: "Revision requested", reject: "Submission rejected" }[decision]).then(() => {
+      if (decision === "approve") celebrate("Approved", `${sub.submitted_by?.full_name?.split(" ")[0] || "They"} will get an email with your feedback.`);
+      onDone();
+    }).catch(() => {});
   return (
     <div className="stack" style={{ gap: 10, paddingTop: 10, borderTop: "1px solid var(--line)" }}>
       <Field label="Feedback" help="Required when requesting revisions or rejecting. The worker sees it on their dashboard and gets it by email, with your rating.">

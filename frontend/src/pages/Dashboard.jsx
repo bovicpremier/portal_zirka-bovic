@@ -5,7 +5,7 @@ import { HBars, ScoreRing, TrendArea, WeeklyBars } from "../charts";
 import { useSession, useWorkspace } from "../session";
 import WorkerHome from "./WorkerHome";
 import {
-  Avatar, Card, Empty, Icon, JOB_STATUS, Loading, PageHead, Priority, StatusPill, SUB_STATUS, fmtDate, fmtDateTime, pct, relTime, titleCase, toDate, useAction, useAsync,
+  Avatar, Card, CountUp, Empty, Icon, JOB_STATUS, Loading, PageHead, Priority, StatusPill, SUB_STATUS, fmtDate, fmtDateTime, pct, relTime, titleCase, toDate, useAction, useAsync,
 } from "../ui";
 
 export default function Dashboard() {
@@ -100,12 +100,12 @@ function ManagerDashboard() {
         <>
           <div className="card" style={{ marginBottom: 16 }}>
             <div className="stat-strip">
-              <div className="stat"><span className="label">Employees</span><span className="value">{data.active_employees}</span><span className="hint">{data.employees} total</span></div>
-              <div className="stat"><span className="label">Projects</span><span className="value">{data.projects}</span><span className="hint">{data.active_projects} active</span></div>
-              <div className="stat"><span className="label">Active jobs</span><span className="value">{data.active_jobs}</span></div>
-              <div className="stat"><span className="label">Completed</span><span className="value">{data.completed_jobs}</span></div>
-              <div className="stat"><span className="label">Pending approvals</span><span className="value">{data.pending_approvals}</span></div>
-              <div className="stat"><span className="label">Overdue</span><span className={`value ${data.overdue ? "bad" : ""}`}>{data.overdue}</span></div>
+              <div className="stat"><span className="label">Employees</span><span className="value"><CountUp value={data.active_employees} /></span><span className="hint">{data.employees} total</span></div>
+              <div className="stat"><span className="label">Projects</span><span className="value"><CountUp value={data.projects} /></span><span className="hint">{data.active_projects} active</span></div>
+              <div className="stat"><span className="label">Active jobs</span><span className="value"><CountUp value={data.active_jobs} /></span></div>
+              <div className="stat"><span className="label">Completed</span><span className="value"><CountUp value={data.completed_jobs} /></span></div>
+              <div className="stat"><span className="label">Pending approvals</span><span className="value"><CountUp value={data.pending_approvals} /></span></div>
+              <div className="stat"><span className="label">Overdue</span><span className={`value ${data.overdue ? "bad" : ""}`}><CountUp value={data.overdue} /></span></div>
             </div>
           </div>
 

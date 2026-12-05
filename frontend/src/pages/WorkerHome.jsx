@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { ScoreRing } from "../charts";
 import { useSession, useWorkspace } from "../session";
-import { DueChip, Empty, Icon, Loading, Modal, Priority, Stars, StatusTracker, fmtDate, relTime, trackState, useAction, useAsync } from "../ui";
+import { CountUp, DueChip, Empty, Icon, Loading, Modal, Priority, Stars, StatusTracker, fmtDate, relTime, trackState, useAction, useAsync } from "../ui";
 import { SubmitWork } from "./JobDetail";
 import { levelFor } from "./Performance";
 
@@ -103,10 +103,10 @@ export default function WorkerHome() {
           <h1>{greeting()}, {user.full_name.split(" ")[0]}</h1>
           <p>{todo.length ? `You have ${todo.length} job${todo.length > 1 ? "s" : ""} to work on${c.overdue ? `, ${c.overdue} overdue` : ""}.` : review.length ? "All caught up. Your work is with your manager for review." : "You're all caught up. Nice work!"}</p>
           <div className="hero-stats">
-            <button className={filter === "todo" ? "on" : ""} onClick={() => setFilter("todo")}><b>{todo.length}</b><span>To do</span></button>
-            <button className={filter === "review" ? "on" : ""} onClick={() => setFilter("review")}><b>{review.length}</b><span>In review</span></button>
-            <button className={filter === "done" ? "on" : ""} onClick={() => setFilter("done")}><b>{done.length}</b><span>Approved</span></button>
-            {c.overdue > 0 && <button className="bad" onClick={() => setFilter("todo")}><b>{c.overdue}</b><span>Overdue</span></button>}
+            <button className={filter === "todo" ? "on" : ""} onClick={() => setFilter("todo")}><b><CountUp value={todo.length} /></b><span>To do</span></button>
+            <button className={filter === "review" ? "on" : ""} onClick={() => setFilter("review")}><b><CountUp value={review.length} /></b><span>In review</span></button>
+            <button className={filter === "done" ? "on" : ""} onClick={() => setFilter("done")}><b><CountUp value={done.length} /></b><span>Approved</span></button>
+            {c.overdue > 0 && <button className="bad" onClick={() => setFilter("todo")}><b><CountUp value={c.overdue} /></b><span>Overdue</span></button>}
           </div>
         </div>
         <Link to={`/c/${cid}/performance`} className={`hero-score ${perf.score == null ? "empty" : ""}`} title="See my performance">

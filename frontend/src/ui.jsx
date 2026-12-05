@@ -398,6 +398,60 @@ export function useAsync(fn, deps) {
   return { ...state, reload: () => run(true), setData: (d) => setState((s) => ({ ...s, data: typeof d === "function" ? d(s.data) : d })) };
 }
 
+// ------------------------------------------------------------------ motion helpers
+const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+/** Animates a number from its previous value to `value` (ease-out). */
+export function CountUp({ value, duration = 900, format = (n) => n }) {
+  const [shown, setShown] = useState(() => (reducedMotion() || typeof value !== "number" ? value : 0));
+  const from = useRef(typeof value === "number" && !reducedMotion() ? 0 : value);
+  useEffect(() => {
+    if (typeof value !== "number" || reducedMotion()) { setShown(value); from.current = value; return; }
+    const start = performance.now();
+    const a = typeof from.current === "number" ? from.current : 0;
+    let raf;
+    const tick = (now) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setShown(Math.round(a + (value - a) * eased));
+      if (t < 1) raf = requestAnimationFrame(tick);
+      else from.current = value;
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value, duration]);
+  return <>{typeof shown === "number" ? format(shown) : shown}</>;
+}
+
+const CELEBRATE_EVENT = "portal:celebrate";
+/** Shows a short success animation: celebrate("Work submitted", "Your manager has been notified"). */
+export function celebrate(title, sub, tone = "ok") {
+  window.dispatchEvent(new CustomEvent(CELEBRATE_EVENT, { detail: { title, sub, tone, id: Math.random() } }));
+}
+export function Celebration() {
+  const [c, setC] = useState(null);
+  useEffect(() => {
+    let t;
+    const on = (e) => { setC(e.detail); clearTimeout(t); t = setTimeout(() => setC(null), 2200); };
+    window.addEventListener(CELEBRATE_EVENT, on);
+    return () => { window.removeEventListener(CELEBRATE_EVENT, on); clearTimeout(t); };
+  }, []);
+  if (!c) return null;
+  return (
+    <div className={`celebrate tone-${c.tone}`} key={c.id} role="status" aria-live="polite" onClick={() => setC(null)}>
+      <div className="celebrate-card">
+        <svg className="celebrate-check" viewBox="0 0 52 52" aria-hidden="true">
+          <circle cx="26" cy="26" r="24" fill="none" />
+          <path fill="none" d="M15 27 l7 7 l15 -16" />
+        </svg>
+        {c.tone === "ok" && <div className="confetti" aria-hidden="true">{Array.from({ length: 14 }, (_, i) => <i key={i} style={{ "--k": i }} />)}</div>}
+        <h3>{c.title}</h3>
+        {c.sub && <p>{c.sub}</p>}
+      </div>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ toasts
 const ToastCtx = createContext(() => {});
 export function ToastProvider({ children }) {
@@ -405,12 +459,13 @@ export function ToastProvider({ children }) {
   const push = useCallback((msg, kind = "info") => {
     const id = Math.random();
     setItems((xs) => [...xs, { id, msg, kind }]);
+    setTimeout(() => setItems((xs) => xs.map((x) => (x.id === id ? { ...x, leaving: true } : x))), 3900);
     setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), 4200);
   }, []);
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div className="toasts" aria-live="polite">{items.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.msg}</div>)}</div>
+      <div className="toasts" aria-live="polite">{items.map((t) => <div key={t.id} className={`toast ${t.kind} ${t.leaving ? "leaving" : ""}`}><Icon name={t.kind === "error" ? "alert" : "check"} size={16} /><span>{t.msg}</span></div>)}</div>
     </ToastCtx.Provider>
   );
 }

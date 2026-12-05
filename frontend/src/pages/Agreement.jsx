@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import { useSession, useWorkspace } from "../session";
-import { Avatar, Card, Empty, Field, Icon, Loading, fmtDateTime, relTime, useAction, useAsync } from "../ui";
+import { Avatar, Card, Empty, Field, Icon, Loading, fmtDateTime, relTime, useAction, useAsync, celebrate } from "../ui";
 
 /** Full-page step shown instead of the workspace until the member signs. */
 export function AgreementGate({ company, agreement }) {
@@ -16,7 +16,8 @@ export function AgreementGate({ company, agreement }) {
     e.preventDefault();
     setErr("");
     try {
-      await run(() => api(`/companies/${company.id}/agreement/accept`, { method: "POST", body: { signature } }), "Agreement signed. Welcome aboard!");
+      await run(() => api(`/companies/${company.id}/agreement/accept`, { method: "POST", body: { signature } }));
+      celebrate("Agreement signed", "Welcome aboard! You can start working now.");
       refresh();
     } catch (e2) { setErr(e2.message); }
   };

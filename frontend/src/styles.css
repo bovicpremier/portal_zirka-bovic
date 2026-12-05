@@ -668,3 +668,116 @@ body.protect-nocopy img, body.protect-nocopy video { -webkit-user-drag: none; }
   .sk, .app-splash-bar i, .top-progress.running i { animation: none; }
   .top-progress.running i { width: 60%; }
 }
+
+/* =================== motion pass =================== */
+/* modals pop in over a softly blurred backdrop */
+.overlay { backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: fade .2s ease; }
+.modal { animation: modal-in .28s cubic-bezier(.2,.9,.25,1.15) backwards; }
+@keyframes modal-in { from { opacity: 0; transform: translateY(14px) scale(.97); } }
+
+/* toasts slide in from the right with an icon, and slide out */
+.toast { display: flex; align-items: center; gap: 8px; animation: toast-in .35s cubic-bezier(.2,.9,.25,1.2) backwards; }
+.toast svg { flex: none; }
+.toast:not(.error) svg { color: #7BE0A9; }
+.toast.leaving { animation: toast-out .3s ease forwards; }
+@keyframes toast-in { from { opacity: 0; transform: translateX(40px) scale(.96); } }
+@keyframes toast-out { to { opacity: 0; transform: translateX(40px); } }
+
+/* sidebar: active item gets a sliding accent bar */
+.nav a { position: relative; }
+.nav a.active { box-shadow: none; }
+.nav a::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent);
+  transform: scaleY(0); transition: transform .25s cubic-bezier(.2,.9,.25,1.2); }
+.nav a.active::before { transform: scaleY(1); }
+.nav a svg { transition: transform .2s ease; }
+.nav a:hover svg { transform: scale(1.12); }
+
+/* tabs: underline grows from the centre */
+.tabs button { position: relative; border-bottom-color: transparent !important; transition: color .15s; }
+.tabs button::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--brand);
+  transform: scaleX(0); transition: transform .25s cubic-bezier(.2,.8,.2,1); }
+.tabs button.active::after { transform: scaleX(1); }
+.tabs button:hover { color: var(--text); }
+
+/* segmented buttons */
+.seg button { transition: background-color .2s, color .2s; }
+
+/* buttons: primary gets a light sweep on hover, icons nudge */
+.btn.primary { position: relative; overflow: hidden; }
+.btn.primary::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgba(255,255,255,.22) 50%, transparent 70%);
+  transform: translateX(-120%); transition: transform .6s ease; pointer-events: none; }
+.btn.primary:hover::after { transform: translateX(120%); }
+.btn:hover:not(:disabled) svg { transform: translateY(-1px); }
+.btn svg { transition: transform .18s ease; }
+.icon-btn { transition: background-color .15s, transform .15s; }
+.icon-btn:active { transform: scale(.9); }
+
+/* cards and rows */
+a.card:hover, .card.click:hover, .project-card:hover { transform: translateY(-2px); box-shadow: 0 12px 28px -16px rgba(20,20,30,.35); }
+table.data tbody tr { animation: row-in .35s ease backwards; }
+.list > li { animation: row-in .35s ease backwards; }
+table.data tbody tr:nth-child(1), .list > li:nth-child(1) { animation-delay: .02s; }
+table.data tbody tr:nth-child(2), .list > li:nth-child(2) { animation-delay: .05s; }
+table.data tbody tr:nth-child(3), .list > li:nth-child(3) { animation-delay: .08s; }
+table.data tbody tr:nth-child(4), .list > li:nth-child(4) { animation-delay: .11s; }
+table.data tbody tr:nth-child(5), .list > li:nth-child(5) { animation-delay: .14s; }
+table.data tbody tr:nth-child(6), .list > li:nth-child(6) { animation-delay: .17s; }
+table.data tbody tr:nth-child(7), .list > li:nth-child(7) { animation-delay: .2s; }
+table.data tbody tr:nth-child(n+8), .list > li:nth-child(n+8) { animation-delay: .23s; }
+@keyframes row-in { from { opacity: 0; transform: translateY(6px); } }
+.stat .value { display: inline-block; animation: rise .5s backwards; }
+
+/* hero: slow ambient glow drifting across the brand gradient */
+.hero::before { content: ""; position: absolute; width: 60%; aspect-ratio: 1; right: -15%; top: -60%; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 45%, transparent), transparent 65%); opacity: .55; animation: hero-drift 14s ease-in-out infinite alternate; }
+@keyframes hero-drift { to { transform: translate(-35%, 30%) scale(1.15); } }
+.hero > * { position: relative; z-index: 1; }
+.hero-stats button { transition: transform .18s ease, background-color .18s ease, border-color .18s ease; }
+.hero-stats button.on { animation: stat-pop .35s cubic-bezier(.2,.9,.25,1.4); }
+@keyframes stat-pop { 40% { transform: scale(1.06); } }
+
+/* stars pop in one after another; rating input bounces */
+.stars span.on { display: inline-block; animation: star-pop .4s cubic-bezier(.2,.9,.25,1.6) backwards; }
+.stars span.on:nth-child(2) { animation-delay: .06s; } .stars span.on:nth-child(3) { animation-delay: .12s; }
+.stars span.on:nth-child(4) { animation-delay: .18s; } .stars span.on:nth-child(5) { animation-delay: .24s; }
+@keyframes star-pop { from { opacity: 0; transform: scale(.3) rotate(-30deg); } }
+.star-input button:hover { transform: scale(1.25) rotate(-8deg); }
+.star-input button:active { transform: scale(.85); }
+
+/* tracker: completed dots pop, current step breathes */
+.tracker li.done .dot { animation: dot-pop .4s cubic-bezier(.2,.9,.25,1.6) backwards; }
+.tracker li:nth-child(2).done .dot { animation-delay: .12s; } .tracker li:nth-child(3).done .dot { animation-delay: .24s; }
+.tracker li:nth-child(4).done .dot { animation-delay: .36s; } .tracker li:nth-child(5).done .dot { animation-delay: .48s; }
+@keyframes dot-pop { from { transform: scale(0); } }
+
+/* notification badge pulses gently */
+.icon-btn .dot { animation: badge-pulse 2.4s ease-in-out infinite; }
+@keyframes badge-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+
+/* success celebration */
+.celebrate { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; background: rgba(15,16,20,.28); animation: fade .2s ease; cursor: pointer;
+  --tone: var(--ok); }
+.celebrate-card { position: relative; display: grid; justify-items: center; gap: 4px; padding: 28px 36px 24px; min-width: 260px; max-width: calc(100% - 32px);
+  background: var(--surface); border-radius: 18px; box-shadow: 0 30px 60px -20px rgba(0,0,0,.45); text-align: center;
+  animation: celebrate-in .5s cubic-bezier(.2,.9,.25,1.3) backwards, celebrate-out .3s ease 1.9s forwards; }
+.celebrate-card h3 { margin: 10px 0 0; font-family: var(--font-display); font-size: 22px; }
+.celebrate-card p { margin: 0; color: var(--text-2); font-size: 13.5px; max-width: 280px; }
+.celebrate-check { width: 64px; height: 64px; }
+.celebrate-check circle { stroke: var(--tone); stroke-width: 3; stroke-dasharray: 151; stroke-dashoffset: 151; animation: check-draw .55s .1s ease forwards; }
+.celebrate-check path { stroke: var(--tone); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 40; stroke-dashoffset: 40; animation: check-draw .35s .55s ease forwards; }
+@keyframes check-draw { to { stroke-dashoffset: 0; } }
+@keyframes celebrate-in { from { opacity: 0; transform: scale(.85) translateY(10px); } }
+@keyframes celebrate-out { to { opacity: 0; transform: scale(.96); } }
+.confetti { position: absolute; left: 50%; top: 58px; width: 0; height: 0; pointer-events: none; }
+.confetti i { position: absolute; width: 7px; height: 11px; border-radius: 2px; opacity: 0;
+  background: hsl(calc(var(--k) * 47), 80%, 58%); animation: confetti 1.1s .5s cubic-bezier(.15,.6,.3,1) forwards;
+  --a: calc(var(--k) * 25.7deg); }
+@keyframes confetti {
+  0% { opacity: 1; transform: rotate(var(--a)) translateY(0) rotate(0); }
+  100% { opacity: 0; transform: rotate(var(--a)) translateY(-110px) rotate(260deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero::before, .confetti, .btn.primary::after { display: none; }
+  .celebrate-check circle, .celebrate-check path { stroke-dashoffset: 0; }
+}

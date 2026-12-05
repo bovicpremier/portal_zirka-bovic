@@ -1,7 +1,7 @@
 // Chart building blocks. Colours come from CSS custom properties (validated
 // categorical slots 1–3, light & dark), status hues are reserved for state.
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { fmtDate } from "./ui";
+import { CountUp, fmtDate } from "./ui";
 
 const axis = { stroke: "var(--text-3)", fontSize: 11, tickLine: false, axisLine: false };
 
@@ -74,7 +74,7 @@ export function ScoreRing({ value, label = "score" }) {
         <circle cx="56" cy="56" r={r} fill="none" stroke="var(--surface-sunken)" strokeWidth="8" />
         {value != null && <circle className="ring-arc" cx="56" cy="56" r={r} fill="none" stroke="var(--accent)" strokeWidth="8" strokeLinecap="round" strokeDasharray={`${(v / 100) * c} ${c}`} style={{ "--c": c }} />}
       </svg>
-      <div className="v"><div><b>{value == null ? "—" : Math.round(value)}</b><small>{value == null ? "not enough data" : `/ 100 ${label}`}</small></div></div>
+      <div className="v"><div><b>{value == null ? "—" : <CountUp value={Math.round(value)} duration={1100} />}</b><small>{value == null ? "not enough data" : `/ 100 ${label}`}</small></div></div>
     </div>
   );
 }
