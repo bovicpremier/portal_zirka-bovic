@@ -27,7 +27,16 @@ const ACTIONS = [
 ];
 const ACT_LABEL = { call: "Called", visit: "Visited", email: "Emailed", message: "Messaged", note: "Note", stage: "Moved to" };
 const SOURCES = { google_maps: "Google Maps", walk_in: "Walk-in / drive-by", referral: "Referral", sos: "GA Secretary of State", chamber: "Chamber / event", social: "Social media", ai: "Found with Claude", other: "Other" };
-const CATEGORIES = ["Roofing", "HVAC", "Plumbing", "Landscaping", "Cleaning services", "Auto repair", "Restaurants", "Food trucks", "Barbershops", "Hair & braiding salons", "Nail salons", "Daycares", "Churches", "Trucking", "Contractors", "Moving companies"];
+const CATEGORIES = ["Any small business", "Roofing", "HVAC", "Plumbing", "Landscaping", "Cleaning services", "Auto repair", "Restaurants", "Food trucks", "Barbershops", "Hair & braiding salons", "Nail salons", "Daycares", "Churches", "Trucking", "Contractors", "Moving companies"];
+export const NEEDS = [
+  { key: "website", label: "No website", short: "No website", icon: "globe", hint: "Busy businesses with good reviews but no website of their own" },
+  { key: "social", label: "No social media", short: "No social", icon: "camera", hint: "No Instagram, Facebook or TikTok, or accounts left abandoned" },
+  { key: "hiring", label: "Hiring a social media / account manager", short: "Hiring", icon: "users", hint: "Job posts from the last 30 days: offer our team instead of a full-time hire" },
+];
+const NEED = Object.fromEntries(NEEDS.map((n) => [n.key, n]));
+const US_AREAS = ["New York, NY", "Los Angeles, CA", "Chicago, IL", "Houston, TX", "Dallas, TX", "Phoenix, AZ", "Atlanta, GA", "Miami, FL", "Charlotte, NC", "Nashville, TN", "Denver, CO", "Seattle, WA"];
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const daysText = (d) => (d === "0123456" ? "Every day" : d === "01234" ? "Weekdays" : d.split("").map((x) => DAYS[x]).join(", "));
 const AREAS = ["Atlanta", "Marietta", "Decatur", "Smyrna", "Sandy Springs", "Duluth", "Norcross", "Lawrenceville", "Stone Mountain", "College Park", "East Point", "Kennesaw", "Alpharetta", "Buford Hwy"];
 const DRAFTS = [
   { channel: "call", label: "Call script", icon: "phone" },
@@ -45,6 +54,7 @@ function Flags({ p }) {
     <span className="pf-flags">
       {!p.has_website && <span className="pflag warn"><Icon name="globe" size={11} />No website</span>}
       {!p.has_social && <span className="pflag warn"><Icon name="camera" size={11} />No social</span>}
+      {p.need === "hiring" && <span className="pflag hire"><Icon name="users" size={11} />Hiring</span>}
       {p.rating ? <span className="pflag"><Icon name="star" size={11} />{p.rating}{p.reviews ? ` (${p.reviews})` : ""}</span> : null}
     </span>
   );
@@ -71,6 +81,7 @@ export default function Prospects() {
   const sum = useAsync(() => api(`/companies/${cid}/prospects/summary`, { params: { day } }), [cid]);
   const [editing, setEditing] = useState(null);
   const [finding, setFinding] = useState(false);
+  const [auto, setAuto] = useState(false);
   const [run] = useAction();
   const { user } = useSession();
   const openId = Number(sp.get("open")) || null;
@@ -98,7 +109,7 @@ export default function Prospects() {
 
   return (
     <>
-      <PageHead eyebrow="Sales" title="Prospects" sub={`Local businesses in ${s?.market || "your area"} with no website or social media yet: find them, reach out, follow up, win them.`} />
+      <PageHead eyebrow="Sales" title="Prospects" sub={`Businesses across the ${s?.market || "US"} with no website, no social media, or hiring for it: find them, reach out, follow up, win them.`} />
 
       {s && (
         <div className="stat-tiles p-tiles">
@@ -126,6 +137,7 @@ export default function Prospects() {
           <button className={layout === "board" ? "on" : ""} aria-pressed={layout === "board"} title="Board" onClick={() => setLayout("board")}><Icon name="columns" size={15} /></button>
           <button className={layout === "table" ? "on" : ""} aria-pressed={layout === "table"} title="List" onClick={() => setLayout("table")}><Icon name="menu" size={15} /></button>
         </div>
+        {manage && <button className="btn" onClick={() => setAuto(true)}><Icon name="refresh" />Auto search{s?.auto_searches ? <span className="n-badge">{s.auto_searches}</span> : null}</button>}
         <button className="btn ai-btn" onClick={() => setFinding(true)}><Icon name="sparkle" />Find with Claude</button>
         <button className="btn primary" onClick={() => setEditing({})}><Icon name="plus" />Add prospect</button>
       </div>
@@ -141,6 +153,7 @@ export default function Prospects() {
       {openId && <ProspectDetail id={openId} manage={manage} onClose={() => open(null)} onChanged={reload} onEdit={(p) => setEditing(p)} />}
       {editing && <ProspectForm prospect={editing} manage={manage} onClose={() => setEditing(null)} onSaved={(p) => { setEditing(null); reload(); if (!editing.id) open(p.id); }} />}
       {finding && <FindModal ai={s?.ai} market={s?.market} manage={manage} onClose={() => setFinding(false)} onImported={() => { setFinding(false); reload(); }} />}
+      {auto && <AutoSearchModal onClose={() => { setAuto(false); reload(); }} />}
     </>
   );
 }
@@ -158,7 +171,7 @@ function Playbook({ onFind, onAdd, market }) {
       <div className="playbook">
         <div className="pb-head">
           <span className="pb-ico"><Icon name="store" size={22} /></span>
-          <div><h3>Start your prospect list</h3><p>Local businesses in {market || "your area"} with customers but no website or social media are the easiest to win.</p></div>
+          <div><h3>Start your prospect list</h3><p>Businesses anywhere in the {market || "US"} with customers but no website or social media, or that are hiring someone to run it, are the easiest to win.</p></div>
         </div>
         <div className="pb-steps">{steps.map((x, i) => <div key={x.title} className="pb-step flip-in" style={{ "--i": i }}><span><Icon name={x.icon} size={16} /></span><b>{i + 1}. {x.title}</b><p>{x.text}</p></div>)}</div>
         <div className="row wrap" style={{ gap: 8 }}>
@@ -449,8 +462,9 @@ function FindModal({ ai, market, manage, onClose, onImported }) {
   const { cid } = useWorkspace();
   const { user } = useSession();
   const members = useAsync(() => (manage ? api(`/companies/${cid}/members`) : Promise.resolve([])), [cid, manage]);
+  const [need, setNeed] = useState("website");
   const [category, setCategory] = useState("Roofing");
-  const [area, setArea] = useState("Marietta");
+  const [area, setArea] = useState("");
   const [count, setCount] = useState(8);
   const [owner, setOwner] = useState(user?.id || "");
   const [state, setState] = useState({ loading: false, results: null, error: null });
@@ -458,25 +472,28 @@ function FindModal({ ai, market, manage, onClose, onImported }) {
   const [run, busy] = useAction();
   const [tick, setTick] = useState(0);
   useEffect(() => { if (!state.loading) return; const t = setInterval(() => setTick((x) => x + 1), 4000); return () => clearInterval(t); }, [state.loading]);
-  const waitMsg = ["Searching Google Maps, Yelp and BBB…", "Checking which ones have a website…", "Looking for Instagram and Facebook pages…", "Reading reviews and ratings…", "Putting the list together…"][Math.min(4, Math.floor(tick / 2))];
+  const waitMsg = (need === "hiring"
+    ? ["Searching Indeed, LinkedIn and ZipRecruiter…", "Reading recent job posts…", "Checking the companies behind them…", "Looking up phone numbers and pages…", "Putting the list together…"]
+    : ["Searching Google Maps, Yelp and BBB…", need === "social" ? "Looking for Instagram, Facebook and TikTok…" : "Checking which ones have a website…", "Looking for Instagram and Facebook pages…", "Reading reviews and ratings…", "Putting the list together…"])[Math.min(4, Math.floor(tick / 2))];
+  const pickNeed = (k) => { setNeed(k); if (k === "hiring" && category === "Roofing") setCategory("Any small business"); };
 
   const search = async () => {
     setState({ loading: true, results: null, error: null }); setTick(0);
     try {
-      const r = await api(`/companies/${cid}/prospects/find`, { method: "POST", body: { category, area, count }, timeout: 300000 });
+      const r = await api(`/companies/${cid}/prospects/find`, { method: "POST", body: { category, area: area.trim() || null, count, need }, timeout: 300000 });
       setState({ loading: false, results: r.results, error: null });
-      setPicked(new Set(r.results.map((x, i) => (!x.duplicate && !x.website ? i : null)).filter((x) => x != null)));
+      setPicked(new Set(r.results.map((x, i) => (!x.duplicate && (need !== "website" || !x.website) ? i : null)).filter((x) => x != null)));
     } catch (e) { setState({ loading: false, results: null, error: e.message }); }
   };
   const add = async () => {
     const items = state.results.filter((_, i) => picked.has(i)).map(({ duplicate, ...x }) => ({ ...x, reviews: x.reviews || null }));
-    const r = await run(() => api(`/companies/${cid}/prospects/import`, { method: "POST", body: { items, owner_id: owner ? Number(owner) : null } }), `${items.length} added to prospects`);
+    const r = await run(() => api(`/companies/${cid}/prospects/import`, { method: "POST", body: { items, need, owner_id: owner ? Number(owner) : null } }), `${items.length} added to prospects`);
     if (r) onImported();
   };
   const toggle = (i) => setPicked((s) => { const n = new Set(s); n.has(i) ? n.delete(i) : n.add(i); return n; });
 
   return (
-    <Modal wide className="job-modal" title="Find businesses with Claude" icon="sparkle" sub={`Claude searches the web for local businesses in ${market || "your area"} that have no website, then you choose which to add.`} onClose={onClose}
+    <Modal wide className="job-modal" title="Find businesses with Claude" icon="sparkle" sub={`Claude searches the web for businesses anywhere in the ${market || "US"} that need marketing help, then you choose which to add.`} onClose={onClose}
       footer={state.results?.length ? <>
         {manage && <select className="select" style={{ width: "auto" }} value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Give them to">{(members.data || []).map((m) => <option key={m.user.id} value={m.user.id}>For {m.user.full_name}</option>)}</select>}
         <span className="grow" />
@@ -506,17 +523,123 @@ function FindModal({ ai, market, manage, onClose, onImported }) {
         )
       ) : (
         <div className="form-grid">
+          <div className="field full"><span>What they need</span>
+            <div className="need-pick">{NEEDS.map((n) => (
+              <button type="button" key={n.key} className={need === n.key ? "on" : ""} aria-pressed={need === n.key} disabled={state.loading} onClick={() => pickNeed(n.key)}>
+                <Icon name={n.icon} size={16} /><b>{n.label}</b><small>{n.hint}</small>
+              </button>
+            ))}</div>
+          </div>
           <div className="field full"><span>Type of business</span>
             <input className="input" value={category} onChange={(e) => setCategory(e.target.value)} disabled={state.loading} />
             <div className="chips" style={{ marginTop: 8 }}>{CATEGORIES.map((c) => <button type="button" key={c} className={`chip ${category === c ? "on" : ""}`} disabled={state.loading} onClick={() => setCategory(c)}>{c}</button>)}</div>
           </div>
-          <div className="field full"><span>Area</span>
-            <input className="input" value={area} onChange={(e) => setArea(e.target.value)} disabled={state.loading} placeholder="City, neighbourhood or ZIP" />
-            <div className="chips" style={{ marginTop: 8 }}>{AREAS.map((c) => <button type="button" key={c} className={`chip ${area === c ? "on" : ""}`} disabled={state.loading} onClick={() => setArea(c)}>{c}</button>)}</div>
+          <div className="field full"><span>Where</span>
+            <input className="input" value={area} onChange={(e) => setArea(e.target.value)} disabled={state.loading} placeholder="Anywhere in the US, or a city, state or ZIP" />
+            <div className="chips" style={{ marginTop: 8 }}>
+              <button type="button" className={`chip ${!area.trim() ? "on" : ""}`} disabled={state.loading} onClick={() => setArea("")}>Anywhere in the US</button>
+              {US_AREAS.map((c) => <button type="button" key={c} className={`chip ${area === c ? "on" : ""}`} disabled={state.loading} onClick={() => setArea(c)}>{c}</button>)}
+            </div>
           </div>
           <Field label="How many"><div className="prio-pick">{[5, 8, 12].map((n) => <button key={n} type="button" className={count === n ? "on" : ""} style={{ "--c": "var(--pick)" }} disabled={state.loading} onClick={() => setCount(n)}>{n}</button>)}</div></Field>
           {state.loading && <div className="field full"><div className="claude-wait big"><span className="spinner" /><div><b>{waitMsg}</b><span>This usually takes one to two minutes.</span></div></div></div>}
           {state.error && <div className="field full"><div className="claude-err"><Icon name="alert" size={15} />{state.error}</div></div>}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ searches Claude runs by itself
+const BLANK_SEARCH = { need: "website", category: "Any small business", location: "", count: 10, days: "01234", owner_id: "", is_active: true };
+
+function AutoSearchModal({ onClose }) {
+  const { cid } = useWorkspace();
+  const toast = useToast();
+  const data = useAsync(() => api(`/companies/${cid}/prospects/searches`), [cid]);
+  const members = useAsync(() => api(`/companies/${cid}/members`), [cid]);
+  const [form, setForm] = useState(null);
+  const [running, setRunning] = useState(null);
+  const [run, busy] = useAction();
+  const d = data.data;
+
+  const save = async () => {
+    const body = { ...form, location: form.location.trim() || null, owner_id: form.owner_id ? Number(form.owner_id) : null };
+    const r = await run(() => api(`/companies/${cid}/prospects/searches${form.id ? `/${form.id}` : ""}`, { method: form.id ? "PATCH" : "POST", body }), form.id ? "Search saved" : "Claude will run this search by itself");
+    if (r) { setForm(null); data.reload(); }
+  };
+  const toggle = async (x) => { await run(() => api(`/companies/${cid}/prospects/searches/${x.id}`, { method: "PATCH", body: { ...toForm(x), is_active: !x.is_active, location: x.location || null, owner_id: x.owner?.id || null } }), x.is_active ? "Paused" : "Turned on"); data.reload(); };
+  const remove = async (x) => { if (!window.confirm("Delete this automatic search? Prospects it already found stay in your list.")) return; await run(() => api(`/companies/${cid}/prospects/searches/${x.id}`, { method: "DELETE" }), "Search deleted"); data.reload(); };
+  const runNow = async (x) => {
+    setRunning(x.id);
+    try {
+      const r = await api(`/companies/${cid}/prospects/searches/${x.id}/run`, { method: "POST", timeout: 300000 });
+      if (r.error) toast(r.error, "error");
+      else toast(`${r.added} new prospect${r.added === 1 ? "" : "s"} from ${r.location}${r.skipped ? ` (${r.skipped} already in your list)` : ""}`);
+    } catch (e) { toast(e.message, "error"); }
+    setRunning(null); data.reload();
+  };
+  const toForm = (x) => ({ id: x.id, need: x.need, category: x.category, location: x.location || "", count: x.count, days: x.days, owner_id: x.owner?.id || "", is_active: x.is_active });
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const flipDay = (i) => setForm((f) => { const has = f.days.includes(String(i)); const next = has ? f.days.replace(String(i), "") : [...f.days, String(i)].sort().join(""); return { ...f, days: next || f.days }; });
+
+  return (
+    <Modal wide className="job-modal" title={form ? (form.id ? "Edit automatic search" : "New automatic search") : "Automatic searches"} icon="refresh"
+      sub={form ? "Claude runs this once a day on the days you pick, adds new businesses to Found, and tells the owner." : `Claude looks for new clients across the ${d?.region || "US"} every day by itself. New businesses land in Found.`}
+      onClose={onClose}
+      footer={form ? <><button className="btn" onClick={() => setForm(null)}>Back</button><span className="grow" /><button className="btn primary" disabled={busy || form.category.trim().length < 2} onClick={save}><Icon name="check" />{form.id ? "Save" : "Start searching"}</button></>
+        : <><button className="btn" onClick={onClose}>Close</button><span className="grow" /><button className="btn primary" onClick={() => setForm({ ...BLANK_SEARCH })}><Icon name="plus" />New search</button></>}>
+      {d && !d.ai && <div className="claude-err" style={{ marginBottom: 14 }}><Icon name="alert" size={15} /><span>The Claude helper is off, so these won't run yet. Add <code>ANTHROPIC_API_KEY</code> to <code>backend/.env</code> and restart the server and worker.</span></div>}
+      {form ? (
+        <div className="form-grid">
+          <div className="field full"><span>Look for businesses with</span>
+            <div className="need-pick">{NEEDS.map((n) => (
+              <button type="button" key={n.key} className={form.need === n.key ? "on" : ""} aria-pressed={form.need === n.key} onClick={() => setForm((f) => ({ ...f, need: n.key }))}>
+                <Icon name={n.icon} size={16} /><b>{n.label}</b><small>{n.hint}</small>
+              </button>
+            ))}</div>
+          </div>
+          <div className="field full"><span>Type of business</span>
+            <input className="input" value={form.category} onChange={set("category")} />
+            <div className="chips" style={{ marginTop: 8 }}>{CATEGORIES.map((c) => <button type="button" key={c} className={`chip ${form.category === c ? "on" : ""}`} onClick={() => setForm((f) => ({ ...f, category: c }))}>{c}</button>)}</div>
+          </div>
+          <div className="field full"><span>Where</span>
+            <input className="input" value={form.location} onChange={set("location")} placeholder="Leave empty for anywhere in the US" />
+            <small className="help">{form.location.trim() ? "Claude searches this place every time." : "Claude moves to a different US city each run: Atlanta, Houston, Dallas, Charlotte, Phoenix and 45 more."}</small>
+          </div>
+          <Field label="Days">
+            <div className="day-pick">{DAYS.map((x, i) => <button type="button" key={x} className={form.days.includes(String(i)) ? "on" : ""} aria-pressed={form.days.includes(String(i))} onClick={() => flipDay(i)}>{x}</button>)}</div>
+          </Field>
+          <Field label="Businesses per run"><div className="prio-pick">{[5, 10, 15].map((n) => <button key={n} type="button" className={form.count === n ? "on" : ""} style={{ "--c": "var(--pick)" }} onClick={() => setForm((f) => ({ ...f, count: n }))}>{n}</button>)}</div></Field>
+          <Field label="Give new prospects to" className="full"><select className="select" value={form.owner_id} onChange={set("owner_id")}><option value="">Nobody (I'll get the alert)</option>{(members.data || []).map((m) => <option key={m.user.id} value={m.user.id}>{m.user.full_name}</option>)}</select></Field>
+        </div>
+      ) : data.loading && !d ? <Loading /> : !d?.searches.length ? (
+        <Empty title="No automatic searches yet">Add one and Claude will look for new clients every day: for example, any small business with no website, anywhere in the US.</Empty>
+      ) : (
+        <div className="auto-list">
+          {d.searches.map((x) => (
+            <div key={x.id} className={`auto-row ${x.is_active ? "" : "off"}`}>
+              <button className="switch" role="switch" aria-checked={x.is_active} aria-label={x.is_active ? "Pause" : "Turn on"} disabled={busy} onClick={() => toggle(x)} />
+              <div className="grow" style={{ minWidth: 0 }}>
+                <div className="row wrap" style={{ gap: 8 }}><b>{x.category}</b><span className={`pflag ${x.need === "hiring" ? "hire" : "warn"}`}><Icon name={NEED[x.need]?.icon || "globe"} size={11} />{NEED[x.need]?.short}</span></div>
+                <div className="small faint">
+                  {x.location || <>Anywhere in the US · next: {x.next_location}</>} · {daysText(x.days)} · {x.count} per run{x.owner ? ` · for ${x.owner.full_name}` : ""}
+                </div>
+                <div className="tiny faint" style={{ marginTop: 3 }}>
+                  {running === x.id ? "Searching now… this takes one to two minutes."
+                    : x.last_error ? <span className="danger-text">Last run ({relTime(x.last_run_at)}): {x.last_error}</span>
+                    : x.last_run_at ? `Last run ${relTime(x.last_run_at)} in ${x.last_location}: ${x.last_added} new · ${x.total_added} found in total`
+                    : "Hasn't run yet"}
+                </div>
+              </div>
+              <button className="btn sm ai-btn" disabled={!d.ai || running != null} onClick={() => runNow(x)}>{running === x.id ? <span className="spinner" /> : <Icon name="sparkle" size={14} />}Run now</button>
+              <MoreMenu label="More">
+                <button role="menuitem" onClick={() => setForm(toForm(x))}><Icon name="edit" size={14} />Edit</button>
+                <button role="menuitem" className="danger" onClick={() => remove(x)}><Icon name="trash" size={14} />Delete</button>
+              </MoreMenu>
+            </div>
+          ))}
+          <div className="tiny faint">Each run uses Claude's web search (up to 12 searches) and costs roughly a few cents to about $1 on your Claude account. Runs happen in the background worker, once a day per search.</div>
         </div>
       )}
     </Modal>

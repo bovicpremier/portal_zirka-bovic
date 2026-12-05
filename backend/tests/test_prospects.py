@@ -69,7 +69,7 @@ def test_claude_helper_find_import_and_draft(client, world, auth, monkeypatch):
 
     seen = {}
 
-    def fake_find(category, area, count, skip_names):
+    def fake_find(category, area, count, skip_names, need="website"):
         seen["skip"] = skip_names
         return [
             {"name": "Smyrna Brake & Tire", "category": category, "area": area, "address": "1 Main St", "phone": "770 555 0123",
@@ -111,3 +111,56 @@ def test_adding_straight_into_a_later_stage_counts_for_targets(client, world, au
     client.post(f"/api/companies/{zid}/prospects", headers=mgr, json={"name": "Signed Already LLC", "stage": "won"})
     g = client.post(f"/api/companies/{zid}/growth/goals", headers=mgr, json={"title": "New clients", "metric": "clients", "target": 3, "period": "month"}).json()
     assert g["value"] == 1
+
+
+def test_automatic_searches_across_the_us(client, world, auth, db, monkeypatch):
+    from app.models import LeadSearch, Notification, Prospect
+    from app.services import leads
+
+    zid = world["companies"]["zirka"].id
+    mgr, smm = auth("z_manager"), auth("z_smm")
+    smm_user = world["users"]["z_smm"]
+    base = f"/api/companies/{zid}/prospects"
+
+    # managers set them up; staff can't
+    assert client.post(f"{base}/searches", headers=smm, json={"category": "Roofing"}).status_code == 403
+    r = client.post(f"{base}/searches", headers=mgr, json={"need": "hiring", "category": "Any small business", "location": "",
+                                                           "count": 5, "days": "0123456", "owner_id": smm_user.id})
+    assert r.status_code == 201, r.text
+    s = r.json()
+    assert s["location"] is None and s["next_location"] == "Atlanta, GA"  # anywhere in the US: rotates cities
+
+    calls = []
+
+    def fake_find(category, area, count, skip_names, need="website"):
+        calls.append((category, area, need))
+        return [{"name": f"Biz in {area}", "category": "Dental clinic", "area": area, "address": "", "phone": "", "website": "https://x.com",
+                 "instagram": "", "facebook": "", "rating": None, "reviews": None, "maps_url": "https://indeed.com/job/1", "why": "Hiring a social media manager"}]
+
+    monkeypatch.setattr(ai, "find_prospects", fake_find)
+    monkeypatch.setattr(ai, "enabled", lambda: True)
+
+    # run now: adds the lead for the owner, moves to the next city, tells the owner
+    out = client.post(f"{base}/searches/{s['id']}/run", headers=mgr).json()
+    assert out["added"] == 1 and out["location"] == "Atlanta, GA" and out["search"]["next_location"] == "Houston, TX"
+    p = db.query(Prospect).filter_by(company_id=zid, name="Biz in Atlanta, GA").one()
+    assert p.need == "hiring" and p.owner_id == smm_user.id and p.source == "ai"
+    assert db.query(Notification).filter_by(user_id=smm_user.id, event="prospects_found").count() == 1
+    assert calls[-1] == ("Any small business", "Atlanta, GA", "hiring")
+
+    # the worker runs each saved search at most once a day
+    db.query(LeadSearch).filter_by(id=s["id"]).update({"last_run_at": None})
+    db.commit()
+    assert leads.run_due(db) == 1 and calls[-1][1] == "Houston, TX"
+    assert leads.run_due(db) == 0
+    # with no API key, nothing runs
+    monkeypatch.setattr(ai, "enabled", lambda: False)
+    assert client.post(f"{base}/searches/{s['id']}/run", headers=mgr).status_code == 424
+
+    # a manual search can be anywhere in the US and for a specific need
+    monkeypatch.setattr(ai, "enabled", lambda: True)
+    res = client.post(f"{base}/find", headers=smm, json={"category": "Restaurants", "area": "", "need": "social"}).json()["results"]
+    assert calls[-1] == ("Restaurants", "", "social") and res[0]["duplicate"] is False
+    imp = client.post(f"{base}/import", headers=smm, json={"need": "social", "items": [{k: v for k, v in res[0].items() if k != "duplicate"}]}).json()
+    assert imp["added"][0]["need"] == "social"
+    assert client.get(f"{base}/searches", headers=mgr).json()["searches"][0]["total_added"] == 2

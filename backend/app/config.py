@@ -40,7 +40,9 @@ class Settings(BaseSettings):
     # Claude (AI helper on the Prospects page). Leave the key empty to turn the helper off.
     anthropic_api_key: str = ""
     ai_model: str = "claude-opus-5-5"
-    market_area: str = "Atlanta, Georgia"  # where we look for prospects
+    market_area: str = "Atlanta, Georgia"  # where the agency is based (used in outreach)
+    search_region: str = "United States"  # where Claude looks for prospects
+    ai_searches_per_pass: int = 1  # automatic searches the worker runs per pass (each takes 1-2 minutes)
 
     # Worker
     worker_interval_seconds: int = 30

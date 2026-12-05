@@ -18,7 +18,8 @@ from .. import serializers as ser
 from ..deps import CompanyContext, get_company_context, require_perm
 from ..config import get_settings
 from ..models import Membership, Prospect, ProspectActivity, utcnow
-from ..services import ai, audit
+from ..models import LeadSearch
+from ..services import ai, audit, leads
 
 router = APIRouter(prefix="/api/companies/{company_id}/prospects", tags=["prospects"])
 
@@ -27,6 +28,8 @@ OPEN_STAGES = ("found", "contacted", "meeting", "proposal")
 CONTACT_KINDS = ("call", "visit", "email", "message")
 KINDS = CONTACT_KINDS + ("note",)
 SOURCES = ("google_maps", "walk_in", "referral", "sos", "chamber", "social", "ai", "other")
+NEEDS = ("website", "social", "hiring")
+NEED_PATTERN = "^(website|social|hiring)$"
 
 
 # ------------------------------------------------------------------ schemas
@@ -52,6 +55,7 @@ class ProspectIn(BaseModel):
     rating: float | None = Field(default=None, ge=0, le=5)
     reviews: int | None = Field(default=None, ge=0, le=1_000_000)
     source: str | None = Field(default=None, pattern="^(" + "|".join(SOURCES) + ")$")
+    need: str | None = Field(default=None, pattern=NEED_PATTERN)
     stage: str = Field(default="found", pattern="^(" + "|".join(STAGES) + ")$")
     value: int | None = Field(default=None, ge=0, le=10_000_000)
     owner_id: int | None = None
@@ -92,8 +96,19 @@ class StageIn(BaseModel):
 
 class FindIn(BaseModel):
     category: str = Field(min_length=2, max_length=100)
-    area: str | None = Field(default=None, max_length=100)
+    area: str | None = Field(default=None, max_length=100)  # empty = anywhere in the US
     count: int = Field(default=8, ge=1, le=15)
+    need: str = Field(default="website", pattern=NEED_PATTERN)
+
+
+class SearchIn(BaseModel):
+    need: str = Field(default="website", pattern=NEED_PATTERN)
+    category: str = Field(min_length=2, max_length=100)
+    location: str | None = Field(default=None, max_length=100)  # empty = rotate through US cities
+    count: int = Field(default=10, ge=1, le=15)
+    days: str = Field(default="01234", pattern="^[0-6]{1,7}$")
+    owner_id: int | None = None
+    is_active: bool = True
 
 
 class ImportItem(BaseModel):
@@ -114,6 +129,7 @@ class ImportItem(BaseModel):
 class ImportIn(BaseModel):
     items: list[ImportItem] = Field(min_length=1, max_length=50)
     owner_id: int | None = None
+    need: str | None = Field(default=None, pattern=NEED_PATTERN)
 
 
 class DraftIn(BaseModel):
@@ -158,7 +174,7 @@ def _out(p: Prospect, today: date | None = None) -> dict:
         "id": p.id, "name": p.name, "category": p.category, "area": p.area, "address": p.address, "contact_name": p.contact_name,
         "phone": p.phone, "email": p.email, "website": p.website, "instagram": p.instagram, "facebook": p.facebook,
         "maps_url": p.maps_url, "has_website": p.has_website, "has_social": p.has_social, "rating": p.rating, "reviews": p.reviews,
-        "source": p.source, "stage": p.stage, "value": p.value, "owner": ser.user_brief(p.owner) if p.owner_id else None,
+        "source": p.source, "need": p.need, "stage": p.stage, "value": p.value, "owner": ser.user_brief(p.owner) if p.owner_id else None,
         "next_follow_up": p.next_follow_up.isoformat() if p.next_follow_up else None,
         "follow_up_due": bool(p.next_follow_up and p.next_follow_up <= t and p.stage in OPEN_STAGES),
         "last_contacted_at": p.last_contacted_at, "notes": p.notes, "lost_reason": p.lost_reason,
@@ -231,11 +247,74 @@ def summary(day: date | None = None, ctx: CompanyContext = Depends(get_company_c
             "my_contacts": sum(1 for k, _, u in acts if k in CONTACT_KINDS and u == ctx.user.id),
         },
         "ai": ai.enabled(),
-        "market": get_settings().market_area,
+        "market": get_settings().search_region,
+        "auto_searches": ctx.db.scalar(select(func.count()).where(LeadSearch.company_id == ctx.company_id, LeadSearch.is_active.is_(True))),
     }
 
 
 # ------------------------------------------------------------------ create / read / update / delete
+# ------------------------------------------------------------------ automatic searches (managers)
+def _search_out(s: LeadSearch) -> dict:
+    return {"id": s.id, "need": s.need, "category": s.category, "location": s.location, "count": s.count, "days": s.days,
+            "owner": ser.user_brief(s.owner) if s.owner_id else None, "is_active": s.is_active,
+            "next_location": leads.next_location(s), "last_run_at": s.last_run_at, "last_location": s.last_location,
+            "last_added": s.last_added, "last_error": s.last_error, "total_added": s.total_added}
+
+
+@router.get("/searches")
+def list_searches(ctx: CompanyContext = Depends(require_perm("growth.manage"))):
+    rows = ctx.db.scalars(select(LeadSearch).where(LeadSearch.company_id == ctx.company_id).order_by(LeadSearch.is_active.desc(), LeadSearch.id))
+    return {"searches": [_search_out(s) for s in rows], "ai": ai.enabled(), "region": get_settings().search_region}
+
+
+def _apply_search(ctx: CompanyContext, s: LeadSearch, body: SearchIn):
+    if body.owner_id and body.owner_id not in _member_ids(ctx):
+        raise HTTPException(400, "That person isn't an active member of this workspace.")
+    for k, v in body.model_dump().items():
+        setattr(s, k, (v.strip() or None) if k == "location" and isinstance(v, str) else v)
+
+
+@router.post("/searches", status_code=201)
+def create_search(body: SearchIn, ctx: CompanyContext = Depends(require_perm("growth.manage"))):
+    s = LeadSearch(company_id=ctx.company_id, created_by_id=ctx.user.id)
+    _apply_search(ctx, s, body)
+    ctx.db.add(s)
+    ctx.db.flush()
+    audit.record_ctx(ctx, "prospect.auto_search_set", "lead_search", s.id, f"{s.category} in {s.location or 'the US'}")
+    ctx.db.commit()
+    ctx.db.refresh(s)
+    return _search_out(s)
+
+
+@router.patch("/searches/{search_id}")
+def update_search(search_id: int, body: SearchIn, ctx: CompanyContext = Depends(require_perm("growth.manage"))):
+    s = ctx.get_owned(LeadSearch, search_id, "Search")
+    _apply_search(ctx, s, body)
+    ctx.db.commit()
+    ctx.db.refresh(s)
+    return _search_out(s)
+
+
+@router.delete("/searches/{search_id}", status_code=204)
+def delete_search(search_id: int, ctx: CompanyContext = Depends(require_perm("growth.manage"))):
+    s = ctx.get_owned(LeadSearch, search_id, "Search")
+    ctx.db.delete(s)
+    ctx.db.commit()
+
+
+@router.post("/searches/{search_id}/run")
+def run_search_now(search_id: int, ctx: CompanyContext = Depends(require_perm("growth.manage"))):
+    """Run a saved search straight away (it still runs on its normal days too)."""
+    s = ctx.get_owned(LeadSearch, search_id, "Search")
+    if not ai.enabled():
+        raise HTTPException(424, "The AI helper is off. Add ANTHROPIC_API_KEY to backend/.env and restart the server.")
+    res = leads.run_search(ctx.db, s, by_user_id=ctx.user.id)
+    if res["error"]:
+        raise HTTPException(424, res["error"])
+    ctx.db.refresh(s)
+    return {**res, "search": _search_out(s)}
+
+
 @router.post("", status_code=201)
 def create_prospect(body: ProspectIn, ctx: CompanyContext = Depends(get_company_context)):
     if dup := _duplicate(ctx, body.name, body.phone):
@@ -323,16 +402,15 @@ def log_activity(prospect_id: int, body: ActivityIn, ctx: CompanyContext = Depen
 @router.post("/find")
 def find(body: FindIn, ctx: CompanyContext = Depends(get_company_context)):
     """Ask Claude to search the web for businesses with no website. Nothing is saved until imported."""
-    existing = list(ctx.db.execute(select(Prospect.name, Prospect.phone).where(Prospect.company_id == ctx.company_id)).all())
+    known = leads.Known(ctx.db, ctx.company_id)
     try:
-        found = ai.find_prospects(body.category, body.area or "", body.count, [n for n, _ in existing])
+        found = ai.find_prospects(body.category, body.area or "", body.count, known.names_list, body.need)
     except ai.AIError as e:
         raise HTTPException(424, str(e))  # not 503: the app reads that as "server down"
-    names = {_norm(n) for n, _ in existing}
-    phones = {_digits(ph) for _, ph in existing if len(_digits(ph)) >= 7}
     for f in found:
-        f["duplicate"] = _norm(f["name"]) in names or (len(_digits(f["phone"])) >= 7 and _digits(f["phone"]) in phones)
-    audit.record_ctx(ctx, "prospect.ai_search", None, None, f"{body.category} in {body.area or get_settings().market_area}: {len(found)} found")
+        f["duplicate"] = known.has(f["name"], f["phone"])
+    audit.record_ctx(ctx, "prospect.ai_search", None, None,
+                     f"{body.category} ({leads.NEED_LABEL[body.need]}) in {body.area or 'the US'}: {len(found)} found")
     ctx.db.commit()
     return {"results": found}
 
@@ -340,19 +418,8 @@ def find(body: FindIn, ctx: CompanyContext = Depends(get_company_context)):
 @router.post("/import", status_code=201)
 def import_prospects(body: ImportIn, ctx: CompanyContext = Depends(get_company_context)):
     _check_owner(ctx, body.owner_id)
-    added, skipped = [], []
-    for it in body.items:
-        if _duplicate(ctx, it.name, it.phone):
-            skipped.append(it.name)
-            continue
-        p = Prospect(company_id=ctx.company_id, created_by_id=ctx.user.id, owner_id=body.owner_id or ctx.user.id, source="ai",
-                     name=it.name.strip(), category=it.category or None, area=it.area or None, address=it.address or None,
-                     phone=it.phone or None, website=_link(it.website), instagram=_link(it.instagram), facebook=_link(it.facebook),
-                     maps_url=_link(it.maps_url), rating=it.rating, reviews=it.reviews or None, notes=it.why or None)
-        _flags(p)
-        ctx.db.add(p)
-        ctx.db.flush()
-        added.append(p)
+    added, skipped = leads.add_found(ctx.db, ctx.company_id, [it.model_dump() for it in body.items],
+                                     body.owner_id or ctx.user.id, ctx.user.id, body.need)
     if added:
         audit.record_ctx(ctx, "prospect.imported", None, None, f"{len(added)} prospects added")
     ctx.db.commit()
@@ -365,6 +432,7 @@ def draft(prospect_id: int, body: DraftIn, ctx: CompanyContext = Depends(get_com
     p = ctx.get_owned(Prospect, prospect_id, "Prospect")
     facts = {k: v for k, v in {
         "name": p.name, "category": p.category, "area": p.area, "contact_name": p.contact_name,
+        "need": {"website": "no website", "social": "no social media", "hiring": "hiring a social media / account manager"}.get(p.need or ""),
         "has_website": p.has_website, "website": p.website, "has_instagram_or_facebook": p.has_social,
         "google_rating": p.rating, "review_count": p.reviews, "stage": p.stage, "our_notes": p.notes,
     }.items() if v not in (None, "")}

@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 # If Claude's safety checks decline a request, the API re-runs it on Anthropic's
 # recommended fallback model instead of failing.
 BETAS = ["server-side-fallback-2026-07-01"]
-SERVICES = ("websites, Google Business Profile setup, social media accounts and content, "
+SERVICES = ("websites, Google Business Profile setup, social media accounts, content and day-to-day management, "
             "and paid ad campaigns (Google, Facebook and Instagram)")
 
 
@@ -90,7 +90,7 @@ FOUND_SCHEMA = {
                 "properties": {
                     "name": {"type": "string"},
                     "category": {"type": "string"},
-                    "area": {"type": "string", "description": "City or neighbourhood, e.g. Marietta"},
+                    "area": {"type": "string", "description": "City and state, e.g. Dallas, TX"},
                     "address": {"type": "string"},
                     "phone": {"type": "string"},
                     "website": {"type": "string", "description": "Empty if none was found"},
@@ -112,25 +112,49 @@ FOUND_SCHEMA = {
 }
 
 
-def find_prospects(category: str, area: str, count: int, skip_names: list[str]) -> list[dict]:
-    """Search the web for local businesses that look like they have no website."""
-    market = get_settings().market_area
-    city = market.split(",")[0].strip()
-    skip = ", ".join(skip_names[:150]) or "none"
+NEEDS = {
+    "website": ("have NO website of their own. Weak or missing social media is a plus",
+                "Check listings on Google Maps, Yelp, BBB, Nextdoor and similar"),
+    "social": ("have no Instagram, Facebook or TikTok account, or accounts that look abandoned (no posts in months). "
+               "Having no website too is a plus",
+               "Check listings on Google Maps, Yelp and BBB, then look for their social media accounts"),
+    "hiring": ("are hiring right now for a social media manager, social media marketer, digital marketer or account "
+               "manager (job posts from the last 30 days). Small and mid-sized businesses only: they could hand this "
+               "work to an agency instead of a full-time hire",
+               "Check job posts on Indeed, LinkedIn Jobs, ZipRecruiter, Glassdoor and Craigslist; use the job post as the listing URL"),
+}
+
+# For "anywhere in the US", searches rotate through these metro areas.
+US_METROS = [
+    "Atlanta, GA", "Houston, TX", "Dallas, TX", "Charlotte, NC", "Phoenix, AZ", "Chicago, IL", "Miami, FL", "Nashville, TN",
+    "Los Angeles, CA", "San Antonio, TX", "Orlando, FL", "Tampa, FL", "Denver, CO", "Las Vegas, NV", "Austin, TX",
+    "Columbus, OH", "Indianapolis, IN", "Jacksonville, FL", "Raleigh, NC", "Memphis, TN", "New York, NY", "Philadelphia, PA",
+    "Detroit, MI", "St. Louis, MO", "Kansas City, MO", "Baltimore, MD", "Birmingham, AL", "New Orleans, LA", "Oklahoma City, OK",
+    "Louisville, KY", "Richmond, VA", "Columbia, SC", "Seattle, WA", "Portland, OR", "Sacramento, CA", "San Diego, CA",
+    "Salt Lake City, UT", "Minneapolis, MN", "Milwaukee, WI", "Pittsburgh, PA", "Cleveland, OH", "Cincinnati, OH",
+    "Boston, MA", "Newark, NJ", "Washington, DC", "Albuquerque, NM", "Tucson, AZ", "El Paso, TX", "Fort Worth, TX", "Savannah, GA",
+]
+
+
+def find_prospects(category: str, area: str, count: int, skip_names: list[str], need: str = "website") -> list[dict]:
+    """Search the web for US businesses that need marketing help: no website, no social media, or hiring for it."""
+    region = get_settings().search_region
+    where = area.strip() if area and area.strip() else f"cities across the {region} (spread them out, several different cities)"
+    what, how = NEEDS.get(need, NEEDS["website"])
+    skip = ", ".join(skip_names[-200:]) or "none"
+    biz = category if category and category.lower() not in ("any", "any business", "any small business") else "small"
     prompt = (
-        f"Find up to {count} real, currently operating {category} businesses in {area or city} ({market}) "
-        "that appear to have NO website of their own. Weak or missing social media is a plus. "
-        "Prefer established, independent businesses with plenty of Google reviews (they have customers and budget). "
-        "Skip chains and franchises.\n\n"
-        "Check listings on Google Maps, Yelp, BBB, Nextdoor and similar. For each business report: name, category, "
-        "area, address, phone, any website/Instagram/Facebook you found, star rating and review count, the listing URL, "
-        "and one sentence on why they are a good prospect for a marketing agency.\n\n"
+        f"Find up to {count} real, currently operating {biz} businesses in {where} ({region}) that {what}. "
+        "Prefer established, independent businesses with real customers (plenty of reviews, or several staff), since they "
+        "have budget for marketing. Skip national chains and franchises.\n\n"
+        f"{how}. For each business report: name, category, city and state, address, phone, any website/Instagram/Facebook "
+        "you found, star rating and review count, the listing URL, and one sentence on why they are a good prospect for a "
+        "marketing agency.\n\n"
         "Only include businesses you actually found in search results; never invent details. Leave anything you could "
         f"not find blank.\n\nWe already have these, so leave them out: {skip}"
     )
     tools = [{"type": "web_search_20260209", "name": "web_search", "max_uses": 12,
-              "user_location": {"type": "approximate", "city": city, "region": market.split(",")[-1].strip(),
-                                "country": "US", "timezone": "America/New_York"}}]
+              "user_location": {"type": "approximate", "country": "US"}}]
     messages = [{"role": "user", "content": prompt}]
     resp = None
     for _ in range(4):  # a long search can pause; send it back to let it finish
@@ -191,11 +215,14 @@ DRAFT_SCHEMA = {
 
 def draft_outreach(agency: str, sender: str, prospect: dict, history: list[str], channel: str) -> dict:
     system = (
-        f"You write sales outreach for {agency}, a digital marketing agency in {get_settings().market_area}. "
-        f"We help local businesses with {SERVICES}. "
+        f"You write sales outreach for {agency}, a digital marketing agency based in {get_settings().market_area} that works "
+        f"with businesses anywhere in the {get_settings().search_region}. We help with {SERVICES}. "
         "Our best opener is a free, no-pressure offer: a quick audit of how the business shows up on Google, or a free "
         "one-page website mockup with their name on it.\n\n"
-        "Write like a friendly local person, not a salesperson: plain American English, short sentences, no hype, no "
+        "If the business is hiring a social media manager, marketer or account manager (need = hiring), the angle is: "
+        "instead of recruiting, training and paying a full-time salary, they can have our whole team handle it for a "
+        "monthly fee, starting this week. Mention the role they posted.\n\n"
+        "Write like a friendly person, not a salesperson: plain American English, short sentences, no hype, no "
         "jargon, no emojis. Personalise using the facts about the business (for example: no website, strong reviews, "
         "no Instagram). Never invent facts, results or prices. "
         f"Sign off as {sender} from {agency}. Emails end with one line saying they can reply 'no thanks' and we won't "

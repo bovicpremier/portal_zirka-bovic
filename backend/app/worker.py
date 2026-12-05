@@ -1,4 +1,4 @@
-"""Background worker: email delivery, deadline reminders and overdue detection.
+"""Background worker: email delivery, deadline reminders, overdue detection and Claude's daily prospect searches.
 
 Run alongside the API:  python -m app.worker
 Each pass is idempotent, so several workers (or a cron-driven `--once`) are safe.
@@ -14,6 +14,7 @@ from sqlalchemy.orm import selectinload
 from .config import get_settings
 from .db import SessionLocal
 from .models import Company, Job, JobAssignment, JobStatus as S, utcnow
+from .services.leads import run_due as run_lead_searches
 from .services.mailer import deliver_pending
 from .services.notify import job_email_context, notify
 from .services.workflow import transition
@@ -64,6 +65,7 @@ def run_once() -> dict:
     with SessionLocal() as db:
         stats = {"reminders": deadline_reminders(db), "overdue": mark_overdue(db)}
         stats["emails"] = deliver_pending(db)
+        stats["lead_searches"] = run_lead_searches(db)  # slow (a minute or two each), so last
     return stats
 
 

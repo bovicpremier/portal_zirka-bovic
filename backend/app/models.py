@@ -626,6 +626,7 @@ class Prospect(Base):
     rating: Mapped[float | None] = mapped_column(Float)
     reviews: Mapped[int | None] = mapped_column(Integer)
     source: Mapped[str | None] = mapped_column(String(50))  # google_maps | walk_in | referral | sos | chamber | ai | other
+    need: Mapped[str | None] = mapped_column(String(20))  # website | social | hiring: what they're missing
     stage: Mapped[str] = mapped_column(String(20), default="found", index=True)  # found | contacted | meeting | proposal | won | lost
     value: Mapped[int | None] = mapped_column(Integer)  # expected monthly value in USD
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
@@ -651,3 +652,26 @@ class ProspectActivity(Base):
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
     user: Mapped[User | None] = relationship(foreign_keys=[user_id])
+
+
+class LeadSearch(Base):
+    """A saved search Claude runs by itself on chosen days, adding new prospects."""
+    __tablename__ = "lead_searches"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    need: Mapped[str] = mapped_column(String(20), default="website")  # website | social | hiring
+    category: Mapped[str] = mapped_column(String(100))  # e.g. Roofing; "Any small business" allowed
+    location: Mapped[str | None] = mapped_column(String(100))  # city, state or ZIP; empty = anywhere in the US (rotates cities)
+    count: Mapped[int] = mapped_column(Integer, default=10)
+    days: Mapped[str] = mapped_column(String(7), default="01234")  # Mon=0
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    rotation: Mapped[int] = mapped_column(Integer, default=0)  # which US city is next, for "anywhere"
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_location: Mapped[str | None] = mapped_column(String(100))
+    last_added: Mapped[int | None] = mapped_column(Integer)
+    last_error: Mapped[str | None] = mapped_column(String(300))
+    total_added: Mapped[int] = mapped_column(Integer, default=0)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
