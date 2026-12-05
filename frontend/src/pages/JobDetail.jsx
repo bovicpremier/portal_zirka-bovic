@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, download, upload } from "../api";
-import { useWorkspace } from "../session";
+import { useSession, useWorkspace } from "../session";
 import {
-  Avatar, Card, Empty, Field, FileChip, Icon, JOB_STATUS, JOB_TYPES, Loading, Modal, PageHead, Priority, StatusPill, StatusTracker, SUB_STATUS,
+  Avatar, AvatarStack, Card, DueChip, Empty, Field, FileChip, Icon, JOB_STATUS, JOB_TYPES, Loading, Modal, PageHead, Priority, StatusPill, StatusTracker, SUB_STATUS,
   fmtBytes, fmtDate, fmtDateTime, relTime, titleCase, useAction, useAsync,
   LoadError, celebrate,
 } from "../ui";
@@ -31,9 +31,23 @@ function Workflow({ job }) {
   } else {
     idx = { new: 0, assigned: 0, acknowledged: 0, in_progress: 1, revision_required: 1, overdue: 1, under_review: 2, approved: 3, completed: 5 }[s] ?? 0;
   }
+  const n = steps.length;
+  const fill = Math.min(100, (Math.min(idx, n - 1) / (n - 1)) * 100);
+  const tone = s === "revision_required" ? "warn" : s === "overdue" ? "bad" : "info";
   return (
-    <div className="workflow" aria-label="Workflow progress">
-      {steps.map(([k, label], i) => <div key={k} className={`step ${i < idx ? "done" : i === idx ? "now" : ""}`}>{label}</div>)}
+    <div className={`tracker jd-flow tone-${tone}`} role="img" aria-label={`Workflow: step ${Math.min(idx + 1, n)} of ${n}`}>
+      <div className="tracker-line" style={{ left: `${50 / n}%`, right: `${50 / n}%` }}><i style={{ width: `${fill}%` }} /></div>
+      <ol style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
+        {steps.map(([k, label], i) => {
+          const done = i < idx;
+          return (
+            <li key={k} className={done ? "done" : i === idx ? "now" : ""}>
+              <span className="dot">{done ? <Icon name="check" size={11} /> : i === idx ? null : <small>{i + 1}</small>}</span>
+              <span className="t">{label}</span>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }
@@ -162,11 +176,36 @@ function PreviewModal({ file, onClose }) {
   );
 }
 
+const TYPE_ICON = { general: "layers", video: "play", social_media: "megaphone", web_development: "globe", administrative: "file" };
+
+/** Small "⋯" button that opens a menu of less common actions. */
+function MoreMenu({ label, children }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef();
+  useEffect(() => {
+    if (!open) return;
+    const off = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const esc = (e) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", off);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", off); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <div className="more-menu" ref={ref}>
+      <button className={`btn icon-only ${open ? "on" : ""}`} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor" /><circle cx="12" cy="12" r="1.8" fill="currentColor" /><circle cx="19" cy="12" r="1.8" fill="currentColor" /></svg>
+      </button>
+      {open && <div className="menu-pop" role="menu" onClick={() => setOpen(false)}>{children}</div>}
+    </div>
+  );
+}
+
 const previewable = (f) => /^(video|image)\//.test(f.content_type) || f.content_type === "application/pdf";
 
 export default function JobDetail() {
   const { jobId } = useParams();
   const { cid, tick, can } = useWorkspace();
+  const me = useSession()?.user;
   const { data: job, loading, error, reload } = useAsync(() => api(`/companies/${cid}/jobs/${jobId}`), [cid, jobId]);
   const comments = useAsync(() => api(`/companies/${cid}/jobs/${jobId}/comments`), [cid, jobId]);
   const [run, busy] = useAction();
@@ -185,6 +224,7 @@ export default function JobDetail() {
   const act = (path, body, msg) => run(() => api(`/companies/${cid}/jobs/${job.id}/${path}`, { method: "POST", body: body || {} }), msg).then(() => { reload(); comments.reload(); }).catch(() => {});
   const refreshAll = () => { reload(); comments.reload(); };
   const subs = showAll ? job.submissions : job.submissions.slice(0, 3);
+  const deliverables = (job.deliverables || "").split(/\n+/).map((x) => x.replace(/^[-•*\d.)\s]+/, "").trim()).filter(Boolean);
 
   const uploadResources = async (e) => {
     const form = new FormData();
@@ -195,18 +235,37 @@ export default function JobDetail() {
 
   return (
     <>
-      <div className="small" style={{ marginBottom: 8 }}><Link to={`/c/${cid}/jobs`} className="muted">← Jobs</Link></div>
-      <PageHead eyebrow={`${job.reference} · ${JOB_TYPES[job.job_type]}`} title={job.title}>
-        <StatusPill status={job.status} />
-        {a.edit && <button className="btn" onClick={() => setEditing(true)}><Icon name="edit" />Edit</button>}
-        {a.acknowledge && <button className="btn" disabled={busy} onClick={() => act("acknowledge", null, "Acknowledged")}><Icon name="check" />Acknowledge</button>}
-        {a.start && job.status !== "in_progress" && <button className="btn primary" disabled={busy} onClick={() => act("start", {}, "Marked in progress")}><Icon name="play" />Start work</button>}
-        {a.authorize_publish && <button className="btn success" disabled={busy} onClick={() => setConfirm("publish")}><Icon name="globe" />Authorise publishing</button>}
-        {a.complete && <button className="btn success" disabled={busy} onClick={() => act("complete", {}, "Job completed")}><Icon name="check" />Mark completed</button>}
-        {a.cancel && <button className="btn ghost danger" onClick={() => setConfirm("cancel")}>Cancel job</button>}
-      </PageHead>
-
-      <Card style={{ marginBottom: 16 }}>{can("jobs.review") ? <Workflow job={job} /> : <StatusTracker job={{ ...job, latest_submission: job.submissions[0] }} />}</Card>
+      <section className={`jd-hero s-${job.status}`}>
+        <div className="jd-crumbs">
+          <Link to={`/c/${cid}/jobs`} className="jd-back"><Icon name="left" size={15} />Jobs</Link>
+          <span className="jd-ref">{job.reference}</span>
+          <span className="jd-type"><Icon name={TYPE_ICON[job.job_type] || "layers"} size={13} />{JOB_TYPES[job.job_type]}</span>
+          <StatusPill status={job.status} />
+        </div>
+        <div className="jd-title-row">
+          <h1>{job.title}</h1>
+          <div className="jd-actions">
+            {a.acknowledge && <button className="btn" disabled={busy} onClick={() => act("acknowledge", null, "Acknowledged")}><Icon name="check" />Acknowledge</button>}
+            {a.start && job.status !== "in_progress" && <button className="btn primary" disabled={busy} onClick={() => act("start", {}, "Marked in progress")}><Icon name="play" />Start work</button>}
+            {a.authorize_publish && <button className="btn success" disabled={busy} onClick={() => setConfirm("publish")}><Icon name="globe" />Authorise publishing</button>}
+            {a.complete && <button className="btn success" disabled={busy} onClick={() => act("complete", {}, "Job completed")}><Icon name="check" />Mark completed</button>}
+            {a.edit && <button className="btn" onClick={() => setEditing(true)}><Icon name="edit" />Edit</button>}
+            {a.cancel && (
+              <MoreMenu label="More actions">
+                <button role="menuitem" className="danger" onClick={() => setConfirm("cancel")}><Icon name="ban" size={15} />Cancel job…</button>
+              </MoreMenu>
+            )}
+          </div>
+        </div>
+        <div className="jd-meta">
+          <div><span>Priority</span><Priority value={job.priority} /></div>
+          <div><span>Deadline</span><b>{job.deadline ? fmtDateTime(job.deadline) : "None"}</b>{job.deadline && !["approved", "completed", "cancelled"].includes(job.status) && <DueChip deadline={job.deadline} />}</div>
+          <div><span>Assigned to</span>{job.assignees.length ? <span className="row" style={{ gap: 8 }}><AvatarStack users={job.assignees} max={4} /><b className="ellipsis">{job.assignees.length === 1 ? job.assignees[0].full_name : `${job.assignees.length} people`}</b></span> : <b className="faint">Nobody yet</b>}</div>
+          <div><span>Reviewer</span>{job.manager ? <span className="row" style={{ gap: 8 }}><Avatar user={job.manager} /><b className="ellipsis">{job.manager.full_name}</b></span> : <b>—</b>}</div>
+        </div>
+        {job.status === "cancelled" ? <div className="alert" style={{ marginTop: 16 }}><Icon name="ban" />This job was cancelled. Nobody can submit work to it.</div>
+          : <div className="jd-progress">{can("jobs.review") ? <Workflow job={job} /> : <StatusTracker job={{ ...job, latest_submission: job.submissions[0] }} />}</div>}
+      </section>
 
       {job.publish_authorized_at && (
         <div className="alert ok" style={{ marginBottom: 16 }}>
@@ -220,19 +279,31 @@ export default function JobDetail() {
         </div>
       )}
 
-      <div className="grid g-main">
+      <div className="grid g-main jd-grid">
         <div className="stack" style={{ gap: 16 }}>
-          <Card title="Brief">
-            <div className="stack">
-              {job.description ? <div className="prewrap">{job.description}</div> : <span className="faint">No description.</span>}
-              {job.deliverables && <div><div className="section-title">Required deliverables</div><div className="prewrap">{job.deliverables}</div></div>}
-              {job.special_instructions && <div className="alert warn"><b>Special instructions</b><div className="prewrap">{job.special_instructions}</div></div>}
+          <Card title="Brief" className="jd-brief">
+            <div className="stack" style={{ gap: 16 }}>
+              {job.description ? <div className="prewrap jd-desc">{job.description}</div> : <span className="faint">No description was added.</span>}
+              {job.deliverables && (
+                <div className="jd-block">
+                  <div className="jd-block-title"><Icon name="checks" size={15} />Required deliverables</div>
+                  {deliverables.length > 1
+                    ? <ul className="jd-deliv">{deliverables.map((d, i) => <li key={i}><Icon name="check" size={13} />{d}</li>)}</ul>
+                    : <div className="prewrap">{job.deliverables}</div>}
+                </div>
+              )}
+              {job.special_instructions && (
+                <div className="jd-block warn">
+                  <div className="jd-block-title"><Icon name="alert" size={15} />Special instructions</div>
+                  <div className="prewrap">{job.special_instructions}</div>
+                </div>
+              )}
               {job.platforms.length > 0 && <div className="row wrap"><span className="small muted">Platforms</span>{job.platforms.map((p) => <span key={p} className="tag">{p}</span>)}</div>}
             </div>
           </Card>
 
-          <Card title="Resources & footage" sub={`${job.resources.length} file(s)`} actions={a.upload_resources && <label className="btn sm"><Icon name="upload" />Upload<input type="file" multiple hidden onChange={uploadResources} /></label>}>
-            {job.resources.length === 0 ? <span className="faint small">No resources attached.</span> : (
+          <Card title="Resources & footage" sub={job.resources.length ? `${job.resources.length} file${job.resources.length === 1 ? "" : "s"}` : "Brief, footage and references"} actions={a.upload_resources && <label className="btn sm"><Icon name="upload" />Upload<input type="file" multiple hidden onChange={uploadResources} /></label>}>
+            {job.resources.length === 0 ? <div className="jd-empty"><Icon name="folder" size={18} /><span>No files attached yet.{a.upload_resources ? " Use Upload to add a brief, footage or references." : ""}</span></div> : (
               <div className="stack" style={{ gap: 6 }}>{job.resources.map((f) => <FileChip key={f.id} file={f} onOpen={() => dl(f)} onPreview={previewable(f) ? () => setPreview(f) : null} />)}</div>
             )}
           </Card>
@@ -259,8 +330,8 @@ export default function JobDetail() {
           </Card>
 
           <Card title="Discussion" sub="Comments are visible to the assignees and the manager">
-            {(comments.data || []).length === 0 ? <div className="faint small">No comments yet.</div> : comments.data.map((c) => (
-              <div key={c.id} className={`comment ${c.kind === "revision_feedback" ? "feedback" : ""}`}>
+            {(comments.data || []).length === 0 ? <div className="jd-empty"><Icon name="chat" size={18} /><span>No comments yet. Ask a question or leave a note for the team.</span></div> : comments.data.map((c) => (
+              <div key={c.id} className={`comment chat ${c.kind === "revision_feedback" ? "feedback" : ""} ${c.author?.id === me?.id ? "mine" : ""}`}>
                 <Avatar user={c.author} />
                 <div className="grow">
                   <div className="small"><b>{c.author?.full_name}</b> <span className="faint">{relTime(c.created_at)}</span>{c.kind === "revision_feedback" && <span className="pill warn nodot" style={{ marginLeft: 6 }}>Revision feedback</span>}</div>
@@ -268,7 +339,7 @@ export default function JobDetail() {
                 </div>
               </div>
             ))}
-            <form className="row" style={{ marginTop: 12, alignItems: "flex-end" }} onSubmit={async (e) => { e.preventDefault(); if (!comment.trim()) return; await run(() => api(`/companies/${cid}/jobs/${job.id}/comments`, { method: "POST", body: { body: comment } })); setComment(""); comments.reload(); }}>
+            <form className="row jd-compose" style={{ alignItems: "flex-end" }} onSubmit={async (e) => { e.preventDefault(); if (!comment.trim()) return; await run(() => api(`/companies/${cid}/jobs/${job.id}/comments`, { method: "POST", body: { body: comment } })); setComment(""); comments.reload(); }}>
               <textarea className="textarea grow" style={{ minHeight: 44 }} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Write a comment…" onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.currentTarget.form.requestSubmit(); }} />
               <button className="btn primary" disabled={busy || !comment.trim()}><Icon name="send" />Send</button>
             </form>
@@ -276,17 +347,14 @@ export default function JobDetail() {
         </div>
 
         <div className="stack" style={{ gap: 16 }}>
-          <Card title="Details">
-            <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "120px 1fr", gap: "10px 12px", fontSize: 13.5 }}>
-              <dt className="muted">Priority</dt><dd style={{ margin: 0 }}><Priority value={job.priority} /></dd>
-              <dt className="muted">Deadline</dt><dd style={{ margin: 0, fontWeight: 600 }}>{fmtDateTime(job.deadline)}</dd>
-              <dt className="muted">Start date</dt><dd style={{ margin: 0 }}>{fmtDate(job.start_date)}</dd>
-              <dt className="muted">Est. hours</dt><dd style={{ margin: 0 }}>{job.estimated_hours ?? "—"}</dd>
-              <dt className="muted">Project</dt><dd style={{ margin: 0 }}>{job.project ? <Link to={`/c/${cid}/projects/${job.project.id}`} style={{ color: "var(--info)" }}>{job.project.name}</Link> : "—"}</dd>
-              <dt className="muted">Client</dt><dd style={{ margin: 0 }}>{job.client?.name || "—"}</dd>
-              <dt className="muted">Department</dt><dd style={{ margin: 0 }}>{job.department?.name || "—"}</dd>
-              <dt className="muted">Manager</dt><dd style={{ margin: 0 }}>{job.manager?.full_name || "—"}</dd>
-              <dt className="muted">Created</dt><dd style={{ margin: 0 }}>{fmtDateTime(job.created_at)}</dd>
+          <Card title="Details" className="jd-details">
+            <dl className="jd-dl">
+              <div><dt><Icon name="calendar" size={15} />Start date</dt><dd>{fmtDate(job.start_date)}</dd></div>
+              <div><dt><Icon name="clock" size={15} />Estimated</dt><dd>{job.estimated_hours != null ? `${job.estimated_hours} hrs` : "—"}</dd></div>
+              <div><dt><Icon name="folder" size={15} />Project</dt><dd>{job.project ? <Link to={`/c/${cid}/projects/${job.project.id}`} className="jd-link">{job.project.name}</Link> : "—"}</dd></div>
+              <div><dt><Icon name="briefcase" size={15} />Client</dt><dd>{job.client?.name || "—"}</dd></div>
+              <div><dt><Icon name="users" size={15} />Department</dt><dd>{job.department?.name || "—"}</dd></div>
+              <div><dt><Icon name="plus" size={15} />Created</dt><dd>{fmtDateTime(job.created_at)}</dd></div>
             </dl>
           </Card>
           <Card title="Assignees" flush>
@@ -322,8 +390,9 @@ function ConfirmModal({ kind, job, onClose, onConfirm }) {
   const pub = kind === "publish";
   const final = job.submissions.find((s) => s.stage === "final" && s.status === "approved");
   return (
-    <Modal title={pub ? "Authorise publishing" : "Cancel this job?"} onClose={onClose}
-      footer={<><button className="btn" onClick={onClose}>Back</button><button className={`btn ${pub ? "success" : "danger solid"}`} onClick={() => onConfirm(note || null)}>{pub ? "Authorise" : "Cancel job"}</button></>}>
+    <Modal title={pub ? "Authorise publishing" : "Cancel this job?"} icon={pub ? "globe" : "ban"} className={pub ? "" : "modal-danger"}
+      sub={pub ? "Final sign-off before it goes live." : `${job.reference} · ${job.title}`} onClose={onClose}
+      footer={<><button className="btn" autoFocus onClick={onClose}>{pub ? "Not yet" : "Keep job"}</button><button className={`btn ${pub ? "success" : "danger solid"}`} onClick={() => onConfirm(note || null)}><Icon name={pub ? "check" : "ban"} />{pub ? "Authorise" : "Yes, cancel job"}</button></>}>
       <div className="stack">
         {pub ? <p style={{ margin: 0 }}>You're authorising <b>version {final?.version}</b> for publishing. Assignees are notified and the job is marked completed. This is recorded in the audit log.</p>
           : <p style={{ margin: 0 }}>Assignees will no longer be able to submit work. This can't be undone.</p>}

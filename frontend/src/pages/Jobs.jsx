@@ -108,10 +108,13 @@ export function JobForm({ job, onClose, onSaved }) {
   const fileRef = useRef();
 
   const dirty = files.length > 0 || JSON.stringify(f) !== JSON.stringify(initial);
+  // Ask in the page itself (browsers like Brave can silently block confirm() pop-ups).
+  const [asking, setAsking] = useState(false);
   const close = useCallback(() => {
-    if (dirty && !busy && !window.confirm(job ? "Discard your changes to this job?" : "Discard this new job? What you've typed will be lost.")) return;
-    onClose();
-  }, [dirty, busy, job, onClose]);
+    if (busy) return;
+    if (!dirty) return onClose();
+    setAsking((was) => !was); // Escape a second time = keep editing
+  }, [dirty, busy, onClose]);
 
   const title = job ? `Edit ${job.reference}` : "Create a job";
   if (lookups.loading || !lookups.data) return <Modal title={title} icon={job ? "edit" : "briefcase"} onClose={onClose} wide className="job-modal"><Loading /></Modal>;
@@ -159,7 +162,14 @@ export function JobForm({ job, onClose, onSaved }) {
   };
   const onKey = (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); save(); } };
 
-  const footer = (
+  const footer = asking ? (
+    <div className="discard-bar" role="alertdialog" aria-label="Discard changes?">
+      <span className="discard-ico"><Icon name="alert" size={16} /></span>
+      <div className="grow"><b>{job ? "Discard your changes?" : "Discard this new job?"}</b><span>What you've typed will be lost.</span></div>
+      <button className="btn" autoFocus onClick={() => setAsking(false)}>Keep editing</button>
+      <button className="btn danger solid" onClick={onClose}><Icon name="trash" />Discard</button>
+    </div>
+  ) : (
     <>
       <div className="jf-summary grow">
         {chosen.length ? <AvatarStack users={chosen} max={4} /> : <span className="jf-nobody"><Icon name="users" size={15} /></span>}
@@ -274,7 +284,7 @@ export function JobForm({ job, onClose, onSaved }) {
           {!job && (
             <div className="field">
               <span>Attachments</span>
-              <div className={`dropzone ${drag ? "drag" : ""}`} role="button" tabIndex={0}
+              <div className={`jf-drop ${drag ? "drag" : ""}`} role="button" tabIndex={0}
                 onClick={() => fileRef.current?.click()} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), fileRef.current?.click())}
                 onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
                 onDrop={(e) => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer.files); }}>
