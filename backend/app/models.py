@@ -602,3 +602,52 @@ class Goal(Base):
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     user: Mapped[User | None] = relationship(foreign_keys=[user_id])
+
+
+# --------------------------------------------------------------------------- prospects: businesses we pitch our services to
+class Prospect(Base):
+    """A local business we could market (often one with no website or social media yet)."""
+    __tablename__ = "prospects"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str | None] = mapped_column(String(100))  # e.g. Roofing, Restaurant, Barbershop
+    area: Mapped[str | None] = mapped_column(String(100))  # e.g. Marietta, Decatur, Buckhead
+    address: Mapped[str | None] = mapped_column(String(300))
+    contact_name: Mapped[str | None] = mapped_column(String(150))
+    phone: Mapped[str | None] = mapped_column(String(50))
+    email: Mapped[str | None] = mapped_column(String(200))
+    website: Mapped[str | None] = mapped_column(String(500))
+    instagram: Mapped[str | None] = mapped_column(String(300))
+    facebook: Mapped[str | None] = mapped_column(String(300))
+    maps_url: Mapped[str | None] = mapped_column(String(800))
+    has_website: Mapped[bool] = mapped_column(Boolean, default=False)
+    has_social: Mapped[bool] = mapped_column(Boolean, default=False)
+    rating: Mapped[float | None] = mapped_column(Float)
+    reviews: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str | None] = mapped_column(String(50))  # google_maps | walk_in | referral | sos | chamber | ai | other
+    stage: Mapped[str] = mapped_column(String(20), default="found", index=True)  # found | contacted | meeting | proposal | won | lost
+    value: Mapped[int | None] = mapped_column(Integer)  # expected monthly value in USD
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    next_follow_up: Mapped[date | None] = mapped_column(Date, index=True)
+    last_contacted_at: Mapped[datetime | None] = mapped_column(DateTime)
+    notes: Mapped[str | None] = mapped_column(Text)
+    lost_reason: Mapped[str | None] = mapped_column(String(300))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+
+
+class ProspectActivity(Base):
+    """Something that happened with a prospect: a call, a visit, a message, a note or a stage change."""
+    __tablename__ = "prospect_activities"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    prospect_id: Mapped[int] = mapped_column(ForeignKey("prospects.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # call | visit | email | message | note | stage
+    stage: Mapped[str | None] = mapped_column(String(20))  # the stage moved to, for kind == "stage"
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    user: Mapped[User | None] = relationship(foreign_keys=[user_id])

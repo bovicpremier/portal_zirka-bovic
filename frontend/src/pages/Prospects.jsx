@@ -1,0 +1,524 @@
+// Prospects: local businesses we pitch (often ones with no website or social media),
+// moved through a pipeline with calls, visits, follow-ups, and help from Claude.
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { api } from "../api";
+import { useSession, useWorkspace } from "../session";
+import {
+  Avatar, Card, CountUp, Empty, Field, Icon, Loading, Modal, MoreMenu, PageHead, celebrate, fmtDate, relTime, useAction, useAsync, usePref, useToast,
+} from "../ui";
+import { localDay } from "./Growth";
+
+export const STAGES = [
+  { key: "found", label: "Found", hint: "Not contacted yet", color: "#8A8F98" },
+  { key: "contacted", label: "Contacted", hint: "Called, visited or messaged", color: "#2F7FD8" },
+  { key: "meeting", label: "Meeting", hint: "Meeting booked", color: "#8B5CF6" },
+  { key: "proposal", label: "Proposal", hint: "Offer sent", color: "#D97706" },
+  { key: "won", label: "Won", hint: "Now a client", color: "#16A34A" },
+  { key: "lost", label: "Lost", hint: "Not interested", color: "#B42318" },
+];
+const STAGE = Object.fromEntries(STAGES.map((s) => [s.key, s]));
+const ACTIONS = [
+  { kind: "call", label: "Call", icon: "phone" },
+  { kind: "visit", label: "Visit", icon: "walk" },
+  { kind: "email", label: "Email", icon: "mail" },
+  { kind: "message", label: "DM / text", icon: "chat" },
+  { kind: "note", label: "Note", icon: "note" },
+];
+const ACT_LABEL = { call: "Called", visit: "Visited", email: "Emailed", message: "Messaged", note: "Note", stage: "Moved to" };
+const SOURCES = { google_maps: "Google Maps", walk_in: "Walk-in / drive-by", referral: "Referral", sos: "GA Secretary of State", chamber: "Chamber / event", social: "Social media", ai: "Found with Claude", other: "Other" };
+const CATEGORIES = ["Roofing", "HVAC", "Plumbing", "Landscaping", "Cleaning services", "Auto repair", "Restaurants", "Food trucks", "Barbershops", "Hair & braiding salons", "Nail salons", "Daycares", "Churches", "Trucking", "Contractors", "Moving companies"];
+const AREAS = ["Atlanta", "Marietta", "Decatur", "Smyrna", "Sandy Springs", "Duluth", "Norcross", "Lawrenceville", "Stone Mountain", "College Park", "East Point", "Kennesaw", "Alpharetta", "Buford Hwy"];
+const DRAFTS = [
+  { channel: "call", label: "Call script", icon: "phone" },
+  { channel: "visit", label: "Walk-in pitch", icon: "walk" },
+  { channel: "email", label: "Email", icon: "mail" },
+  { channel: "message", label: "DM / text", icon: "chat" },
+  { channel: "follow_up", label: "Follow-up", icon: "refresh" },
+];
+
+const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return localDay(d); };
+const money = (n) => (n ? `$${Number(n).toLocaleString()}` : "$0");
+
+function Flags({ p }) {
+  return (
+    <span className="pf-flags">
+      {!p.has_website && <span className="pflag warn"><Icon name="globe" size={11} />No website</span>}
+      {!p.has_social && <span className="pflag warn"><Icon name="camera" size={11} />No social</span>}
+      {p.rating ? <span className="pflag"><Icon name="star" size={11} />{p.rating}{p.reviews ? ` (${p.reviews})` : ""}</span> : null}
+    </span>
+  );
+}
+
+function FollowChip({ p }) {
+  if (!p.next_follow_up || ["won", "lost"].includes(p.stage)) return null;
+  const today = localDay();
+  const late = p.next_follow_up < today, now = p.next_follow_up === today;
+  return <span className={`fu-chip ${late ? "late" : now ? "now" : ""}`}><Icon name="clock" size={11} />{late ? `Follow up (${fmtDate(p.next_follow_up, { day: "numeric", month: "short" })})` : now ? "Follow up today" : fmtDate(p.next_follow_up, { weekday: "short", day: "numeric", month: "short" })}</span>;
+}
+
+// ------------------------------------------------------------------ page
+export default function Prospects() {
+  const { cid, can } = useWorkspace();
+  const manage = can("growth.manage");
+  const [sp, setSp] = useSearchParams();
+  const [layout, setLayout] = usePref("prospects.layout", "board");
+  const [q, setQ] = useState("");
+  const [mine, setMine] = usePref("prospects.mine", "0");
+  const [dueOnly, setDueOnly] = useState(false);
+  const day = localDay();
+  const list = useAsync(() => api(`/companies/${cid}/prospects`, { params: { day } }), [cid]);
+  const sum = useAsync(() => api(`/companies/${cid}/prospects/summary`, { params: { day } }), [cid]);
+  const [editing, setEditing] = useState(null);
+  const [finding, setFinding] = useState(false);
+  const [run] = useAction();
+  const { user } = useSession();
+  const openId = Number(sp.get("open")) || null;
+  const reload = () => { list.reload(); sum.reload(); };
+  const open = (id) => setSp((s) => { const n = new URLSearchParams(s); if (id) n.set("open", id); else n.delete("open"); return n; });
+
+  const needle = q.trim().toLowerCase();
+  const rows = (list.data || []).filter((p) => (mine !== "1" || p.owner?.id === user?.id) && (!dueOnly || p.follow_up_due)
+    && (!needle || `${p.name} ${p.category || ""} ${p.area || ""} ${p.phone || ""}`.toLowerCase().includes(needle)));
+
+  const move = async (p, stage) => {
+    if (p.stage === stage) return;
+    await run(() => api(`/companies/${cid}/prospects/${p.id}/stage`, { method: "POST", body: { stage } }), `${p.name} moved to ${STAGE[stage].label}`);
+    if (stage === "won") celebrate("New client won!", `${p.name} is now a client. Great work.`);
+    reload();
+  };
+
+  const s = sum.data;
+  const tiles = s ? [
+    { label: "Follow-ups due", value: s.my_due, suffix: s.due !== s.my_due ? ` mine · ${s.due} all` : "", hint: "Today or overdue", icon: "clock", tone: s.my_due ? "warn" : "ok", on: dueOnly, click: () => setDueOnly((v) => !v) },
+    { label: "Contacts this week", value: s.week.contacts, suffix: "", hint: `${s.week.my_contacts} by you · calls, visits, messages`, icon: "phone", tone: "brand" },
+    { label: "Meetings this week", value: s.week.meetings, suffix: "", hint: `${s.stages.meeting + s.stages.proposal} in meeting or proposal`, icon: "calendar", tone: "brand" },
+    { label: "Clients won", value: s.stages.won, suffix: "", hint: s.won_value ? `${money(s.won_value)}/month` : "Mark a prospect Won", icon: "star", tone: "ok" },
+  ] : [];
+
+  return (
+    <>
+      <PageHead eyebrow="Sales" title="Prospects" sub={`Local businesses in ${s?.market || "your area"} with no website or social media yet: find them, reach out, follow up, win them.`} />
+
+      {s && (
+        <div className="stat-tiles" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
+          {tiles.map((t, i) => {
+            const Tag = t.click ? "button" : "div";
+            return (
+              <Tag key={t.label} data-tilt="7" className={`stat-tile flip-in t-${t.tone} ${t.on ? "on" : ""}`} style={{ "--i": i }} onClick={t.click} aria-pressed={t.click ? t.on : undefined}>
+                <span className="st-top z1"><span className="st-label">{t.label}</span><span className="st-ico"><Icon name={t.icon} size={16} /></span></span>
+                <span className="st-value z2"><CountUp value={t.value} /><small className="st-suffix">{t.suffix}</small></span>
+                <span className="st-hint z1">{t.hint}</span>
+              </Tag>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="toolbar">
+        <div className="input-icon"><Icon name="search" size={15} /><input className="input" placeholder="Search name, type, area, phone…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <div className="chips">
+          <button className={`chip ${mine === "1" ? "on" : ""}`} onClick={() => setMine(mine === "1" ? "0" : "1")}>Mine</button>
+          <button className={`chip ${dueOnly ? "on" : ""}`} onClick={() => setDueOnly((v) => !v)}>Follow-ups due</button>
+        </div>
+        <div className="grow" />
+        <div className="layout-toggle" role="group" aria-label="Layout">
+          <button className={layout === "board" ? "on" : ""} aria-pressed={layout === "board"} title="Board" onClick={() => setLayout("board")}><Icon name="columns" size={15} /></button>
+          <button className={layout === "table" ? "on" : ""} aria-pressed={layout === "table"} title="List" onClick={() => setLayout("table")}><Icon name="menu" size={15} /></button>
+        </div>
+        <button className="btn ai-btn" onClick={() => setFinding(true)}><Icon name="sparkle" />Find with Claude</button>
+        <button className="btn primary" onClick={() => setEditing({})}><Icon name="plus" />Add prospect</button>
+      </div>
+
+      {list.loading && !list.data ? <Card><Loading /></Card> : !(list.data || []).length ? (
+        <Playbook onFind={() => setFinding(true)} onAdd={() => setEditing({})} market={s?.market} />
+      ) : layout === "board" ? (
+        <Board rows={rows} onOpen={open} onMove={move} />
+      ) : (
+        <ProspectTable rows={rows} onOpen={open} />
+      )}
+
+      {openId && <ProspectDetail id={openId} manage={manage} onClose={() => open(null)} onChanged={reload} onEdit={(p) => setEditing(p)} />}
+      {editing && <ProspectForm prospect={editing} manage={manage} onClose={() => setEditing(null)} onSaved={(p) => { setEditing(null); reload(); if (!editing.id) open(p.id); }} />}
+      {finding && <FindModal ai={s?.ai} market={s?.market} manage={manage} onClose={() => setFinding(false)} onImported={() => { setFinding(false); reload(); }} />}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ empty state: how to find them
+function Playbook({ onFind, onAdd, market }) {
+  const steps = [
+    { icon: "pin", title: "Find", text: "Search Google Maps for a trade in one area, e.g. \"roofing Marietta GA\". Listings with no Website button are your prospects. Lots of reviews but no website = busy and ready." },
+    { icon: "phone", title: "Reach out", text: "Call or walk in. Offer a free check of how they show up on Google, or a free one-page website mockup with their name on it." },
+    { icon: "clock", title: "Follow up", text: "Most yeses come after the 2nd to 5th touch. Set a follow-up date every time; it shows on your My day." },
+    { icon: "star", title: "Win", text: "Start small: website + Google profile + Instagram and Facebook + a 30-day local ad campaign, then a monthly plan." },
+  ];
+  return (
+    <Card>
+      <div className="playbook">
+        <div className="pb-head">
+          <span className="pb-ico"><Icon name="store" size={22} /></span>
+          <div><h3>Start your prospect list</h3><p>Local businesses in {market || "your area"} with customers but no website or social media are the easiest to win.</p></div>
+        </div>
+        <div className="pb-steps">{steps.map((x, i) => <div key={x.title} className="pb-step flip-in" style={{ "--i": i }}><span><Icon name={x.icon} size={16} /></span><b>{i + 1}. {x.title}</b><p>{x.text}</p></div>)}</div>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button className="btn ai-btn" onClick={onFind}><Icon name="sparkle" />Find businesses with Claude</button>
+          <button className="btn" onClick={onAdd}><Icon name="plus" />Add one yourself</button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ board
+function Board({ rows, onOpen, onMove }) {
+  const [over, setOver] = useState(null);
+  const [dragId, setDragId] = useState(null);
+  const by = useMemo(() => Object.fromEntries(STAGES.map((s) => [s.key, rows.filter((p) => p.stage === s.key)])), [rows]);
+  return (
+    <div className="pboard">
+      {STAGES.map((s) => (
+        <section key={s.key} className={`pcol ${over === s.key ? "over" : ""}`} style={{ "--sc": s.color }}
+          onDragOver={(e) => { e.preventDefault(); setOver(s.key); }} onDragLeave={() => setOver((o) => (o === s.key ? null : o))}
+          onDrop={(e) => { e.preventDefault(); setOver(null); const p = rows.find((x) => x.id === dragId); if (p) onMove(p, s.key); }}>
+          <header><i /><b>{s.label}</b><span className="n">{by[s.key].length}</span></header>
+          <div className="pcol-body">
+            {by[s.key].map((p, i) => (
+              <article key={p.id} className={`pcard flip-in ${dragId === p.id ? "dragging" : ""}`} style={{ "--i": Math.min(i, 8) }} draggable
+                onDragStart={(e) => { setDragId(p.id); e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => setDragId(null)}
+                onClick={() => onOpen(p.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && onOpen(p.id)}>
+                <div className="pc-top"><b>{p.name}</b>{p.owner && <Avatar user={p.owner} />}</div>
+                <div className="small faint">{[p.category, p.area].filter(Boolean).join(" · ") || " "}</div>
+                <Flags p={p} />
+                <div className="pc-foot"><FollowChip p={p} />{p.value ? <span className="small faint">{money(p.value)}/mo</span> : null}</div>
+              </article>
+            ))}
+            {!by[s.key].length && <div className="pcol-empty">{s.hint}</div>}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function ProspectTable({ rows, onOpen }) {
+  if (!rows.length) return <Card><Empty title="No prospects match">Try another search or filter.</Empty></Card>;
+  return (
+    <Card flush>
+      <div className="table-wrap"><table className="data">
+        <thead><tr><th>Business</th><th>Stage</th><th className="hide-sm">Online</th><th>Next follow-up</th><th className="hide-sm">Owner</th></tr></thead>
+        <tbody>{rows.map((p) => (
+          <tr key={p.id} className="click" onClick={() => onOpen(p.id)}>
+            <td><div className="cell-title">{p.name}</div><div className="cell-sub">{[p.category, p.area, p.phone].filter(Boolean).join(" · ")}</div></td>
+            <td><span className="stage-pill" style={{ "--sc": STAGE[p.stage].color }}>{STAGE[p.stage].label}</span></td>
+            <td className="hide-sm"><Flags p={p} /></td>
+            <td><FollowChip p={p} />{!p.next_follow_up && <span className="faint small">—</span>}</td>
+            <td className="hide-sm">{p.owner ? <div className="row" style={{ gap: 6 }}><Avatar user={p.owner} /><span className="small">{p.owner.full_name}</span></div> : <span className="faint small">Nobody</span>}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ detail
+function ProspectDetail({ id, manage, onClose, onChanged, onEdit }) {
+  const { cid } = useWorkspace();
+  const { data: p, loading, error, reload } = useAsync(() => api(`/companies/${cid}/prospects/${id}`), [cid, id]);
+  const [kind, setKind] = useState(null);
+  const [note, setNote] = useState("");
+  const [follow, setFollow] = useState(addDays(3));
+  const [askLost, setAskLost] = useState(false);
+  const [lostReason, setLostReason] = useState("");
+  const [del, setDel] = useState(false);
+  const [run, busy] = useAction();
+  useEffect(() => { setKind(null); setNote(""); }, [id]);
+  const changed = () => { reload(); onChanged(); };
+
+  const log = async () => {
+    await run(() => api(`/companies/${cid}/prospects/${id}/activity`, { method: "POST", body: { kind, note: note.trim() || null, next_follow_up: follow || null, clear_follow_up: !follow } }),
+      kind === "note" ? "Note saved" : "Saved. Nice work!");
+    setKind(null); setNote(""); changed();
+  };
+  const stage = async (s) => {
+    if (s === "lost") { setAskLost(true); return; }
+    await run(() => api(`/companies/${cid}/prospects/${id}/stage`, { method: "POST", body: { stage: s } }), `Moved to ${STAGE[s].label}`);
+    if (s === "won") celebrate("New client won!", `${p.name} is now a client. Great work.`);
+    changed();
+  };
+
+  if (error) return <Modal title="Prospect" onClose={onClose}><Empty title="Couldn't open this prospect">{error.message}</Empty></Modal>;
+  return (
+    <Modal wide className="job-modal pd-modal" title={p?.name || "Prospect"} icon="store" sub={p ? [p.category, p.area, SOURCES[p.source]].filter(Boolean).join(" · ") : ""} onClose={onClose}>
+      {loading && !p ? <Loading /> : (
+        <div className="pd">
+          <div className="pd-stages" role="group" aria-label="Stage">
+            {STAGES.map((s, i) => {
+              const idx = STAGES.findIndex((x) => x.key === p.stage);
+              const cls = p.stage === s.key ? "on" : s.key !== "lost" && p.stage !== "lost" && i < idx ? "past" : "";
+              return <button key={s.key} className={cls} style={{ "--sc": s.color }} onClick={() => stage(s.key)} aria-pressed={p.stage === s.key} disabled={busy}><i />{s.label}</button>;
+            })}
+          </div>
+          {askLost && (
+            <div className="discard-bar" role="alert">
+              <span className="grow"><b>Why did we lose it?</b> <input className="input" value={lostReason} onChange={(e) => setLostReason(e.target.value)} placeholder="e.g. Not interested, too expensive, has a nephew who does it" autoFocus /></span>
+              <button className="btn sm" onClick={() => setAskLost(false)}>Cancel</button>
+              <button className="btn sm danger solid" onClick={async () => { await run(() => api(`/companies/${cid}/prospects/${id}/stage`, { method: "POST", body: { stage: "lost", lost_reason: lostReason || null } }), "Marked as lost"); setAskLost(false); changed(); }}>Mark lost</button>
+            </div>
+          )}
+
+          <div className="pd-grid">
+            <div className="stack" style={{ gap: 16, minWidth: 0 }}>
+              <section className="jd-block">
+                <div className="jd-block-title">Log what you did</div>
+                <div className="pd-actions">
+                  {ACTIONS.map((a) => <button key={a.kind} className={`pd-act ${kind === a.kind ? "on" : ""}`} onClick={() => setKind(kind === a.kind ? null : a.kind)} aria-pressed={kind === a.kind}><Icon name={a.icon} size={17} />{a.label}</button>)}
+                </div>
+                {kind && (
+                  <div className="pd-log swing-in">
+                    <textarea className="textarea short" value={note} onChange={(e) => setNote(e.target.value)} autoFocus
+                      placeholder={{ call: "How did it go? Who did you speak to?", visit: "Who did you meet? What did you leave behind?", email: "What did you send?", message: "Where did you message them and what did you say?", note: "Anything worth remembering" }[kind]} />
+                    <div className="field"><span>Next follow-up</span>
+                      <div className="chips">
+                        {[["Tomorrow", addDays(1)], ["In 3 days", addDays(3)], ["Next week", addDays(7)], ["In 2 weeks", addDays(14)]].map(([l, v]) => <button key={l} type="button" className={`chip ${follow === v ? "on" : ""}`} onClick={() => setFollow(v)}>{l}</button>)}
+                        <input type="date" className="input" style={{ width: 150, height: 32 }} value={follow} onChange={(e) => setFollow(e.target.value)} />
+                        <button type="button" className={`chip ghost ${!follow ? "on" : ""}`} onClick={() => setFollow("")}>None</button>
+                      </div>
+                    </div>
+                    <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
+                      <button className="btn" onClick={() => setKind(null)}>Cancel</button>
+                      <button className="btn primary" disabled={busy} onClick={log}><Icon name="check" />Save</button>
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              <ClaudeWriter id={id} />
+
+              <section className="jd-block">
+                <div className="jd-block-title">History</div>
+                {!p.activities.length ? <div className="jd-empty"><Icon name="clock" size={18} /><span>Nothing yet. Log your first call or visit above.</span></div> : (
+                  <ol className="pd-timeline">
+                    {p.activities.map((a) => (
+                      <li key={a.id} className={`k-${a.kind}`}>
+                        <span className="dot" style={a.stage ? { "--sc": STAGE[a.stage]?.color } : undefined}><Icon name={{ call: "phone", visit: "walk", email: "mail", message: "chat", note: "note", stage: "right" }[a.kind]} size={12} /></span>
+                        <div>
+                          <div className="small"><b>{a.user?.full_name || "Someone"}</b> {ACT_LABEL[a.kind].toLowerCase()}{a.stage ? <> <b>{STAGE[a.stage]?.label}</b></> : null} <span className="faint">· {relTime(a.created_at)}</span></div>
+                          {a.note && <p>{a.note}</p>}
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+            </div>
+
+            <aside className="stack" style={{ gap: 16, minWidth: 0 }}>
+              <section className="jd-block">
+                <div className="spread"><div className="jd-block-title" style={{ margin: 0 }}>Details</div>
+                  <MoreMenu label="More actions">
+                    <button role="menuitem" onClick={() => onEdit(p)}><Icon name="edit" size={15} />Edit details</button>
+                    {manage && <button role="menuitem" className="danger" onClick={() => setDel(true)}><Icon name="trash" size={15} />Delete prospect</button>}
+                  </MoreMenu>
+                </div>
+                <Flags p={p} />
+                <dl className="pd-dl">
+                  {p.contact_name && <><dt>Contact</dt><dd>{p.contact_name}</dd></>}
+                  {p.phone && <><dt>Phone</dt><dd><a href={`tel:${p.phone.replace(/[^\d+]/g, "")}`}><Icon name="phone" size={13} />{p.phone}</a></dd></>}
+                  {p.email && <><dt>Email</dt><dd><a href={`mailto:${p.email}`}>{p.email}</a></dd></>}
+                  {p.address && <><dt>Address</dt><dd>{p.address}</dd></>}
+                  <dt>Next follow-up</dt><dd>{p.next_follow_up ? <FollowChip p={p} /> : <span className="faint">None set</span>}</dd>
+                  <dt>Owner</dt><dd>{p.owner ? <span className="row" style={{ gap: 6 }}><Avatar user={p.owner} />{p.owner.full_name}</span> : <span className="faint">Nobody</span>}</dd>
+                  {p.value ? <><dt>Value</dt><dd>{money(p.value)}/month</dd></> : null}
+                  {p.lost_reason && <><dt>Lost because</dt><dd>{p.lost_reason}</dd></>}
+                </dl>
+                <div className="pd-links">
+                  {[["maps_url", "pin", "Listing"], ["website", "globe", "Website"], ["instagram", "camera", "Instagram"], ["facebook", "users", "Facebook"]].filter(([k]) => p[k]).map(([k, ic, l]) => (
+                    <a key={k} className="btn sm" href={p[k]} target="_blank" rel="noreferrer noopener"><Icon name={ic} size={14} />{l}</a>
+                  ))}
+                  {!p.maps_url && <a className="btn sm ghost" href={`https://www.google.com/maps/search/${encodeURIComponent(`${p.name} ${p.area || ""}`)}`} target="_blank" rel="noreferrer noopener"><Icon name="pin" size={14} />Find on Google Maps</a>}
+                </div>
+                {p.notes && <p className="pd-notes">{p.notes}</p>}
+              </section>
+            </aside>
+          </div>
+        </div>
+      )}
+      {del && (
+        <Modal title={`Delete ${p.name}?`} icon="trash" className="modal-danger" onClose={() => setDel(false)}
+          footer={<><button className="btn" autoFocus onClick={() => setDel(false)}>Keep it</button><button className="btn danger solid" onClick={async () => { await run(() => api(`/companies/${cid}/prospects/${id}`, { method: "DELETE" }), "Prospect deleted"); setDel(false); onChanged(); onClose(); }}><Icon name="trash" />Delete</button></>}>
+          <p style={{ margin: 0 }}>Its history goes too, and it stops counting towards targets. To keep the record, mark it <b>Lost</b> instead.</p>
+        </Modal>
+      )}
+    </Modal>
+  );
+}
+
+function ClaudeWriter({ id }) {
+  const { cid } = useWorkspace();
+  const toast = useToast();
+  const [channel, setChannel] = useState(null);
+  const [out, setOut] = useState(null);
+  const [err, setErr] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const write = async (c) => {
+    setChannel(c); setOut(null); setErr(null); setLoading(true);
+    try { setOut(await api(`/companies/${cid}/prospects/${id}/draft`, { method: "POST", body: { channel: c }, timeout: 120000 })); }
+    catch (e) { setErr(e.message); }
+    finally { setLoading(false); }
+  };
+  const copy = async () => {
+    const text = (out.subject ? `Subject: ${out.subject}\n\n` : "") + out.message;
+    try { await navigator.clipboard.writeText(text); toast("Copied"); } catch { toast("Couldn't copy. Select the text and copy it instead.", "error"); }
+  };
+  return (
+    <section className="jd-block claude-box">
+      <div className="jd-block-title"><Icon name="sparkle" size={14} />Write it with Claude</div>
+      <div className="chips">
+        {DRAFTS.map((d) => <button key={d.channel} className={`chip ${channel === d.channel ? "on" : ""}`} disabled={loading} onClick={() => write(d.channel)}><Icon name={d.icon} size={13} />&nbsp;{d.label}</button>)}
+      </div>
+      {loading && <div className="claude-wait"><span className="spinner sm" />Claude is writing a {DRAFTS.find((d) => d.channel === channel)?.label.toLowerCase()} for this business…</div>}
+      {err && <div className="claude-err"><Icon name="alert" size={15} />{err}</div>}
+      {out && (
+        <div className="claude-out swing-in">
+          {out.subject && <div className="small"><span className="faint">Subject:</span> <b>{out.subject}</b></div>}
+          <pre>{out.message}</pre>
+          {out.talking_points?.length > 0 && <ul>{out.talking_points.map((t, i) => <li key={i}>{t}</li>)}</ul>}
+          {out.next_step && <div className="small"><b>Next:</b> {out.next_step}</div>}
+          <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
+            <button className="btn sm ghost" onClick={() => write(channel)}><Icon name="refresh" size={14} />Try again</button>
+            <button className="btn sm" onClick={copy}><Icon name="copy" size={14} />Copy</button>
+          </div>
+          <div className="tiny faint">Check it before you send it: Claude can make mistakes.</div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ------------------------------------------------------------------ add / edit
+function ProspectForm({ prospect, manage, onClose, onSaved }) {
+  const { cid } = useWorkspace();
+  const { user } = useSession();
+  const members = useAsync(() => (manage ? api(`/companies/${cid}/members`) : Promise.resolve([])), [cid, manage]);
+  const p = prospect;
+  const [f, setF] = useState({
+    name: p.name || "", category: p.category || "", area: p.area || "", address: p.address || "", contact_name: p.contact_name || "",
+    phone: p.phone || "", email: p.email || "", website: p.website || "", instagram: p.instagram || "", facebook: p.facebook || "",
+    maps_url: p.maps_url || "", rating: p.rating ?? "", reviews: p.reviews ?? "", source: p.source || "google_maps", stage: p.stage || "found",
+    value: p.value ?? "", owner_id: p.owner?.id ?? user?.id ?? "", next_follow_up: p.next_follow_up || "", notes: p.notes || "", lost_reason: p.lost_reason || "",
+  });
+  const [run, busy] = useAction();
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const save = async () => {
+    const num = (v) => (v === "" || v == null ? null : Number(v));
+    const body = { ...f, rating: num(f.rating), reviews: num(f.reviews), value: num(f.value), owner_id: num(f.owner_id), next_follow_up: f.next_follow_up || null };
+    for (const k of ["category", "area", "address", "contact_name", "phone", "email", "website", "instagram", "facebook", "maps_url", "notes", "lost_reason"]) body[k] = body[k] || null;
+    const saved = await run(() => api(p.id ? `/companies/${cid}/prospects/${p.id}` : `/companies/${cid}/prospects`, { method: p.id ? "PATCH" : "POST", body }), p.id ? "Saved" : "Prospect added");
+    onSaved(saved);
+  };
+  return (
+    <Modal wide title={p.id ? `Edit ${p.name}` : "Add a prospect"} icon="store" sub="A local business we could market. Leave blank anything you don't know yet." onClose={onClose}
+      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !f.name.trim()} onClick={save}><Icon name="check" />{p.id ? "Save" : "Add prospect"}</button></>}>
+      <div className="form-grid">
+        <Field label="Business name"><input className="input" value={f.name} onChange={set("name")} autoFocus placeholder="e.g. Peach State Roofing" /></Field>
+        <Field label="Type of business"><input className="input" list="pf-cats" value={f.category} onChange={set("category")} placeholder="e.g. Roofing" /><datalist id="pf-cats">{CATEGORIES.map((c) => <option key={c} value={c} />)}</datalist></Field>
+        <Field label="Area"><input className="input" list="pf-areas" value={f.area} onChange={set("area")} placeholder="e.g. Marietta" /><datalist id="pf-areas">{AREAS.map((c) => <option key={c} value={c} />)}</datalist></Field>
+        <Field label="Contact person"><input className="input" value={f.contact_name} onChange={set("contact_name")} placeholder="Owner or manager" /></Field>
+        <Field label="Phone"><input className="input" type="tel" value={f.phone} onChange={set("phone")} placeholder="(404) 555-0101" /></Field>
+        <Field label="Email"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
+        <Field label="Address" className="full"><input className="input" value={f.address} onChange={set("address")} /></Field>
+        <Field label="Google Maps / Yelp listing" className="full"><input className="input" value={f.maps_url} onChange={set("maps_url")} placeholder="Paste the link to their listing" /></Field>
+        <Field label="Website" help="Leave empty if they don't have one"><input className="input" value={f.website} onChange={set("website")} /></Field>
+        <Field label="Instagram"><input className="input" value={f.instagram} onChange={set("instagram")} /></Field>
+        <Field label="Facebook"><input className="input" value={f.facebook} onChange={set("facebook")} /></Field>
+        <Field label="Google rating"><div className="row" style={{ gap: 6 }}><input className="input" type="number" step="0.1" min="0" max="5" value={f.rating} onChange={set("rating")} placeholder="4.7" /><input className="input" type="number" min="0" value={f.reviews} onChange={set("reviews")} placeholder="reviews" /></div></Field>
+        <Field label="Where we found them"><select className="select" value={f.source} onChange={set("source")}>{Object.entries(SOURCES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        <Field label="Stage"><select className="select" value={f.stage} onChange={set("stage")}>{STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></Field>
+        <Field label="Monthly value ($)" help="What they'd pay per month if won"><input className="input" type="number" min="0" value={f.value} onChange={set("value")} placeholder="e.g. 500" /></Field>
+        <Field label="Next follow-up"><input className="input" type="date" value={f.next_follow_up} onChange={set("next_follow_up")} /></Field>
+        {manage && <Field label="Owner"><select className="select" value={f.owner_id} onChange={set("owner_id")}><option value="">Nobody</option>{(members.data || []).map((m) => <option key={m.user.id} value={m.user.id}>{m.user.full_name}</option>)}</select></Field>}
+        <Field label="Notes" className="full"><textarea className="textarea short" value={f.notes} onChange={set("notes")} placeholder="What they need, best time to visit, who decides…" /></Field>
+      </div>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ find with Claude
+function FindModal({ ai, market, manage, onClose, onImported }) {
+  const { cid } = useWorkspace();
+  const { user } = useSession();
+  const members = useAsync(() => (manage ? api(`/companies/${cid}/members`) : Promise.resolve([])), [cid, manage]);
+  const [category, setCategory] = useState("Roofing");
+  const [area, setArea] = useState("Marietta");
+  const [count, setCount] = useState(8);
+  const [owner, setOwner] = useState(user?.id || "");
+  const [state, setState] = useState({ loading: false, results: null, error: null });
+  const [picked, setPicked] = useState(new Set());
+  const [run, busy] = useAction();
+  const [tick, setTick] = useState(0);
+  useEffect(() => { if (!state.loading) return; const t = setInterval(() => setTick((x) => x + 1), 4000); return () => clearInterval(t); }, [state.loading]);
+  const waitMsg = ["Searching Google Maps, Yelp and BBB…", "Checking which ones have a website…", "Looking for Instagram and Facebook pages…", "Reading reviews and ratings…", "Putting the list together…"][Math.min(4, Math.floor(tick / 2))];
+
+  const search = async () => {
+    setState({ loading: true, results: null, error: null }); setTick(0);
+    try {
+      const r = await api(`/companies/${cid}/prospects/find`, { method: "POST", body: { category, area, count }, timeout: 300000 });
+      setState({ loading: false, results: r.results, error: null });
+      setPicked(new Set(r.results.map((x, i) => (!x.duplicate && !x.website ? i : null)).filter((x) => x != null)));
+    } catch (e) { setState({ loading: false, results: null, error: e.message }); }
+  };
+  const add = async () => {
+    const items = state.results.filter((_, i) => picked.has(i)).map(({ duplicate, ...x }) => ({ ...x, reviews: x.reviews || null }));
+    const r = await run(() => api(`/companies/${cid}/prospects/import`, { method: "POST", body: { items, owner_id: owner ? Number(owner) : null } }), `${items.length} added to prospects`);
+    if (r) onImported();
+  };
+  const toggle = (i) => setPicked((s) => { const n = new Set(s); n.has(i) ? n.delete(i) : n.add(i); return n; });
+
+  return (
+    <Modal wide className="job-modal" title="Find businesses with Claude" icon="sparkle" sub={`Claude searches the web for local businesses in ${market || "your area"} that have no website, then you choose which to add.`} onClose={onClose}
+      footer={state.results?.length ? <>
+        {manage && <select className="select" style={{ width: "auto" }} value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Give them to">{(members.data || []).map((m) => <option key={m.user.id} value={m.user.id}>For {m.user.full_name}</option>)}</select>}
+        <span className="grow" />
+        <button className="btn" onClick={() => setState({ loading: false, results: null, error: null })}>New search</button>
+        <button className="btn primary" disabled={busy || !picked.size} onClick={add}><Icon name="plus" />Add {picked.size || ""} to prospects</button>
+      </> : <><button className="btn" onClick={onClose}>Close</button><button className="btn primary ai-solid" disabled={!ai || state.loading || category.trim().length < 2} onClick={search}><Icon name="sparkle" />{state.loading ? "Searching…" : "Search"}</button></>}>
+      {!ai && (
+        <div className="claude-err" style={{ marginBottom: 14 }}><Icon name="alert" size={15} /><span>The Claude helper is off. An admin needs to add <code>ANTHROPIC_API_KEY</code> to <code>backend/.env</code> and restart the server.</span></div>
+      )}
+      {state.results ? (
+        !state.results.length ? <Empty title="No businesses found">Try a different type of business or a different area.</Empty> : (
+          <div className="find-list">
+            {state.results.map((x, i) => (
+              <label key={i} className={`find-row ${picked.has(i) ? "on" : ""} ${x.duplicate ? "dup" : ""}`}>
+                <input type="checkbox" checked={picked.has(i)} disabled={x.duplicate} onChange={() => toggle(i)} />
+                <div className="grow" style={{ minWidth: 0 }}>
+                  <div className="row wrap" style={{ gap: 8 }}><b>{x.name}</b>{x.duplicate && <span className="chip-tag">Already in your list</span>}</div>
+                  <div className="small faint">{[x.category, x.area, x.phone, x.address].filter(Boolean).join(" · ")}</div>
+                  <Flags p={{ has_website: !!x.website, has_social: !!(x.instagram || x.facebook), rating: x.rating, reviews: x.reviews }} />
+                  {x.why && <p className="find-why">{x.why}</p>}
+                </div>
+                {x.maps_url && <a className="icon-btn" href={x.maps_url} target="_blank" rel="noreferrer noopener" title="Open listing" onClick={(e) => e.stopPropagation()}><Icon name="external" size={15} /></a>}
+              </label>
+            ))}
+            <div className="tiny faint">Found by Claude from public listings. Check details before you call: listings can be out of date.</div>
+          </div>
+        )
+      ) : (
+        <div className="form-grid">
+          <div className="field full"><span>Type of business</span>
+            <input className="input" value={category} onChange={(e) => setCategory(e.target.value)} disabled={state.loading} />
+            <div className="chips" style={{ marginTop: 8 }}>{CATEGORIES.map((c) => <button type="button" key={c} className={`chip ${category === c ? "on" : ""}`} disabled={state.loading} onClick={() => setCategory(c)}>{c}</button>)}</div>
+          </div>
+          <div className="field full"><span>Area</span>
+            <input className="input" value={area} onChange={(e) => setArea(e.target.value)} disabled={state.loading} placeholder="City, neighbourhood or ZIP" />
+            <div className="chips" style={{ marginTop: 8 }}>{AREAS.map((c) => <button type="button" key={c} className={`chip ${area === c ? "on" : ""}`} disabled={state.loading} onClick={() => setArea(c)}>{c}</button>)}</div>
+          </div>
+          <Field label="How many"><div className="prio-pick">{[5, 8, 12].map((n) => <button key={n} type="button" className={count === n ? "on" : ""} style={{ "--c": "var(--pick)" }} disabled={state.loading} onClick={() => setCount(n)}>{n}</button>)}</div></Field>
+          {state.loading && <div className="field full"><div className="claude-wait big"><span className="spinner" /><div><b>{waitMsg}</b><span>This usually takes one to two minutes.</span></div></div></div>}
+          {state.error && <div className="field full"><div className="claude-err"><Icon name="alert" size={15} />{state.error}</div></div>}
+        </div>
+      )}
+    </Modal>
+  );
+}

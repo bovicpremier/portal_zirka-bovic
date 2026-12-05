@@ -6,7 +6,7 @@ the person's own midnight. Writes are accepted only for recent days.
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
@@ -14,14 +14,15 @@ from sqlalchemy import select
 
 from .. import serializers as ser
 from ..deps import CompanyContext, get_company_context, require_perm
-from ..models import Goal, Membership, Routine, TargetPage, TaskLog, User, utcnow
+from ..models import Goal, Membership, Prospect, ProspectActivity, Routine, TargetPage, TaskLog, User, utcnow
 from ..services import audit
 
 router = APIRouter(prefix="/api/companies/{company_id}/growth", tags=["growth"])
 
 PLATFORMS = ("instagram", "tiktok", "facebook", "x", "linkedin", "youtube", "other")
 KINDS = ("engage", "post", "other")
-METRICS = ("posts", "engagements", "tasks", "custom")
+METRICS = ("posts", "engagements", "tasks", "contacts", "meetings", "clients", "custom")
+PROSPECT_METRICS = {"contacts", "meetings", "clients"}
 STREAK_LOOKBACK = 120
 
 
@@ -65,7 +66,7 @@ class LogIn(BaseModel):
 
 class GoalIn(BaseModel):
     title: str = Field(min_length=3, max_length=200)
-    metric: str = Field(pattern="^(posts|engagements|tasks|custom)$")
+    metric: str = Field(pattern="^(" + "|".join(METRICS) + ")$")
     platform: str | None = Field(default=None, pattern="^(" + "|".join(PLATFORMS) + ")$")
     target: int = Field(ge=1, le=10_000_000)
     period: str = Field(default="month", pattern="^(week|month)$")
@@ -163,6 +164,19 @@ def _goal(ctx: CompanyContext, g: Goal, routines: list[Routine], d: date) -> dic
     start, end = _window(g.period, d)
     if g.metric == "custom":
         value = g.manual_value
+    elif g.metric in PROSPECT_METRICS:
+        # counted from the Prospects page: calls/visits/emails/messages, meetings booked, clients won
+        stmt = select(ProspectActivity).where(ProspectActivity.company_id == ctx.company_id,
+                                              ProspectActivity.created_at >= datetime.combine(start, datetime.min.time()),
+                                              ProspectActivity.created_at < datetime.combine(end + timedelta(days=1), datetime.min.time()))
+        if g.user_id:
+            stmt = stmt.where(ProspectActivity.user_id == g.user_id)
+        acts = list(ctx.db.scalars(stmt))
+        if g.metric == "contacts":
+            value = sum(1 for a in acts if a.kind in ("call", "visit", "email", "message"))
+        else:
+            want = "meeting" if g.metric == "meetings" else "won"
+            value = len({a.prospect_id for a in acts if a.kind == "stage" and a.stage == want})
     else:
         rmap = {r.id: r for r in _routines(ctx, active_only=False)}
         stmt = select(TaskLog).where(TaskLog.company_id == ctx.company_id, TaskLog.day >= start, TaskLog.day <= end)
@@ -301,6 +315,11 @@ def today(day: date | None = None, user_id: int | None = None, ctx: CompanyConte
                                               (Goal.user_id == uid) | (Goal.user_id.is_(None))).order_by(Goal.user_id.is_(None), Goal.id))
     return {"day": d.isoformat(), "user_id": uid, "tasks": tasks, "streak": _streak(routines, logs, uid, d), "days": week,
             "goals": [_goal(ctx, g, routines, d) for g in goals],
+            "follow_ups": [{"id": p.id, "name": p.name, "category": p.category, "area": p.area, "stage": p.stage, "phone": p.phone,
+                            "next_follow_up": p.next_follow_up.isoformat()}
+                           for p in ctx.db.scalars(select(Prospect).where(
+                               Prospect.company_id == ctx.company_id, Prospect.owner_id == uid, Prospect.next_follow_up <= d,
+                               Prospect.stage.in_(("found", "contacted", "meeting", "proposal"))).order_by(Prospect.next_follow_up).limit(20))],
             "has_any": any(any(u.id == uid for u in r.assignees) for r in routines)}
 
 

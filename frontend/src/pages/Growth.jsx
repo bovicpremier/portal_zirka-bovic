@@ -1,7 +1,7 @@
 // Growth: daily tasks (engage with big pages, post consistently), streaks,
 // weekly / monthly targets and the list of big pages to target.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useSession, useWorkspace } from "../session";
 import {
@@ -27,6 +27,9 @@ const METRICS = {
   posts: { label: "Posts published", icon: "send" },
   engagements: { label: "Engagements", icon: "heart" },
   tasks: { label: "Daily tasks completed", icon: "checks" },
+  contacts: { label: "Prospects contacted", icon: "phone" },
+  meetings: { label: "Meetings booked", icon: "calendar" },
+  clients: { label: "New clients won", icon: "star" },
   custom: { label: "Custom number (updated by hand)", icon: "trending" },
 };
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
@@ -146,6 +149,22 @@ function Today() {
         <div className="task-grid">
           {tasks.map((t, i) => <TaskCard key={t.id} t={t} i={i} day={day} onChange={(patch) => update(t.id, patch)} onError={reload} />)}
         </div>
+      )}
+
+      {data.follow_ups?.length > 0 && (
+        <section>
+          <div className="section-head"><h3>Prospects to follow up</h3><Link className="link-btn" to={`/c/${cid}/prospects`}>All prospects</Link></div>
+          <div className="fu-list">
+            {data.follow_ups.map((p, i) => (
+              <Link key={p.id} to={`/c/${cid}/prospects?open=${p.id}`} className="fu-row flip-in" style={{ "--i": i }}>
+                <span className="tk-ico"><Icon name="store" size={16} /></span>
+                <span className="grow"><b>{p.name}</b><span className="small faint">{[p.category, p.area, p.phone].filter(Boolean).join(" · ")}</span></span>
+                <span className={`fu-chip ${p.next_follow_up < day ? "late" : "now"}`}><Icon name="clock" size={11} />{p.next_follow_up < day ? "Overdue" : "Today"}</span>
+                <Icon name="right" size={15} />
+              </Link>
+            ))}
+          </div>
+        </section>
       )}
 
       {data.goals.length > 0 && (
@@ -315,11 +334,11 @@ function GoalModal({ goal, onClose, onSaved }) {
   const [f, setF] = useState({ title: goal.title || "", metric: goal.metric || "posts", platform: goal.platform || "", target: goal.target || "", period: goal.period || "month", user_id: goal.user?.id || "", is_active: goal.is_active ?? true });
   const [run, busy] = useAction();
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const suggested = `${{ posts: "Posts", engagements: "Engagements", tasks: "Daily tasks done", custom: "Followers gained" }[f.metric]}${f.platform ? ` on ${PLATFORMS[f.platform].label}` : ""} this ${f.period}`;
+  const suggested = `${{ posts: "Posts", engagements: "Engagements", tasks: "Daily tasks done", custom: "Followers gained", contacts: "Prospects contacted", meetings: "Meetings booked", clients: "New clients" }[f.metric]}${f.platform && !["contacts", "meetings", "clients"].includes(f.metric) ? ` on ${PLATFORMS[f.platform].label}` : ""} this ${f.period}`;
   const save = async () => {
     await run(() => api(goal.id ? `/companies/${cid}/growth/goals/${goal.id}` : `/companies/${cid}/growth/goals`, {
       method: goal.id ? "PATCH" : "POST",
-      body: { ...f, title: f.title.trim() || suggested, target: Number(f.target), platform: f.platform || null, user_id: f.user_id ? Number(f.user_id) : null },
+      body: { ...f, title: f.title.trim() || suggested, target: Number(f.target), platform: ["contacts", "meetings", "clients"].includes(f.metric) ? null : f.platform || null, user_id: f.user_id ? Number(f.user_id) : null },
     }), goal.id ? "Target updated" : "Target set");
     onSaved();
   };
@@ -329,7 +348,7 @@ function GoalModal({ goal, onClose, onSaved }) {
       <div className="form-grid">
         <div className="field full">
           <span>What to measure</span>
-          <div className="type-cards" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
+          <div className="type-cards metric-cards">
             {Object.entries(METRICS).map(([k, m]) => (
               <button type="button" key={k} className={`type-card ${f.metric === k ? "on" : ""}`} onClick={() => setF({ ...f, metric: k })}>
                 <span className="tc-icon"><Icon name={m.icon} size={16} /></span><b>{m.label.replace(" (updated by hand)", "")}</b>
@@ -341,7 +360,7 @@ function GoalModal({ goal, onClose, onSaved }) {
         <Field label="Target number"><input className="input lg" type="number" min="1" value={f.target} onChange={set("target")} placeholder="e.g. 60" autoFocus /></Field>
         <Field label="Period"><div className="prio-pick">{[["week", "Per week"], ["month", "Per month"]].map(([v, l]) => <button key={v} type="button" className={f.period === v ? "on" : ""} style={{ "--c": "var(--pick)" }} onClick={() => setF({ ...f, period: v })}>{l}</button>)}</div></Field>
         <Field label="Who"><select className="select" value={f.user_id} onChange={set("user_id")}><option value="">Whole team</option>{(members.data || []).map((m) => <option key={m.user.id} value={m.user.id}>{m.user.full_name}</option>)}</select></Field>
-        <Field label="Platform" help={f.metric === "tasks" ? "Counts only tasks on this platform" : undefined}><select className="select" value={f.platform} onChange={set("platform")}><option value="">Any platform</option>{Object.entries(PLATFORMS).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}</select></Field>
+        {!["contacts", "meetings", "clients"].includes(f.metric) && <Field label="Platform" help={f.metric === "tasks" ? "Counts only tasks on this platform" : undefined}><select className="select" value={f.platform} onChange={set("platform")}><option value="">Any platform</option>{Object.entries(PLATFORMS).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}</select></Field>}
         <Field label="Name" className="full" help="Leave empty to use the suggestion"><input className="input" value={f.title} onChange={set("title")} placeholder={suggested} /></Field>
       </div>
     </Modal>

@@ -66,7 +66,7 @@ function qs(params) {
   return s ? `?${s}` : "";
 }
 
-export async function api(path, { method = "GET", body, params, form } = {}) {
+export async function api(path, { method = "GET", body, params, form, timeout = TIMEOUT_MS } = {}) {
   const headers = {};
   const token = tokenStore.get();
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -81,7 +81,7 @@ export async function api(path, { method = "GET", body, params, form } = {}) {
     throw new ApiError(0, MESSAGES.offline, { network: true });
   }
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeout);
   busy(+1);
   let res;
   try {

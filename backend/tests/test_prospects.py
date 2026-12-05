@@ -1,0 +1,105 @@
+"""Prospects: the pipeline, activity log, follow-ups, targets and the Claude helper."""
+from app.models import utcnow
+from app.services import ai
+
+
+def test_prospect_pipeline_follow_ups_and_targets(client, world, auth):
+    zid = world["companies"]["zirka"].id
+    mgr, smm, dev = auth("z_manager"), auth("z_smm"), auth("z_dev")
+    smm_user = world["users"]["z_smm"]
+    base = f"/api/companies/{zid}/prospects"
+    t = utcnow().date()
+
+    # anyone can add a prospect; it's theirs by default and flagged as having no website
+    r = client.post(base, headers=smm, json={"name": " Peach State Roofing ", "category": "Roofing", "area": "Marietta",
+                                              "phone": "(404) 555-0101", "instagram": "instagram.com/peachroof", "rating": 4.8, "reviews": 212})
+    assert r.status_code == 201, r.text
+    p = r.json()
+    assert p["name"] == "Peach State Roofing" and p["owner"]["id"] == smm_user.id
+    assert p["has_website"] is False and p["has_social"] is True and p["instagram"] == "https://instagram.com/peachroof"
+    # the same business twice (by name or by phone number) is refused
+    assert client.post(base, headers=dev, json={"name": "peach state roofing"}).status_code == 409
+    assert client.post(base, headers=dev, json={"name": "Other name", "phone": "404-555-0101"}).status_code == 409
+    # staff can't hand a prospect to someone else
+    assert client.post(base, headers=smm, json={"name": "Buford Hwy Tacos", "owner_id": world["users"]["z_dev"].id}).status_code == 403
+
+    # a first call moves it to Contacted and sets the next follow-up
+    r = client.post(f"{base}/{p['id']}/activity", headers=smm, json={"kind": "call", "note": "Spoke to the owner, call back Friday",
+                                                                      "next_follow_up": t.isoformat()})
+    d = r.json()
+    assert d["stage"] == "contacted" and d["follow_up_due"] is True and d["activities"][0]["kind"] == "stage"
+    assert client.get(base, headers=smm, params={"due": True}).json()[0]["id"] == p["id"]
+
+    # it shows on the owner's "My day"
+    today = client.get(f"/api/companies/{zid}/growth/today", headers=smm, params={"day": t.isoformat()}).json()
+    assert [f["name"] for f in today["follow_ups"]] == ["Peach State Roofing"]
+
+    # meeting booked, then won
+    client.post(f"{base}/{p['id']}/activity", headers=smm, json={"kind": "visit", "stage": "meeting", "clear_follow_up": True})
+    won = client.post(f"{base}/{p['id']}/stage", headers=smm, json={"stage": "won"}).json()
+    assert won["stage"] == "won" and won["next_follow_up"] is None
+
+    s = client.get(f"{base}/summary", headers=mgr).json()
+    assert s["stages"]["won"] == 1 and s["week"]["contacts"] == 2 and s["week"]["meetings"] == 1 and s["ai"] in (True, False)
+
+    # targets count outreach from the Prospects page
+    g = f"/api/companies/{zid}/growth/goals"
+    contacts = client.post(g, headers=mgr, json={"title": "Outreach", "metric": "contacts", "target": 50, "period": "week", "user_id": smm_user.id}).json()
+    clients_ = client.post(g, headers=mgr, json={"title": "New clients", "metric": "clients", "target": 3, "period": "month"}).json()
+    meetings = client.post(g, headers=mgr, json={"title": "Meetings", "metric": "meetings", "target": 10, "period": "month"}).json()
+    assert contacts["value"] == 2 and clients_["value"] == 1 and meetings["value"] == 1
+
+    # only managers delete; other companies can't see it
+    assert client.delete(f"{base}/{p['id']}", headers=smm).status_code == 403
+    bid = world["companies"]["bovic"].id
+    assert client.get(f"/api/companies/{bid}/prospects/{p['id']}", headers=auth("b_manager")).status_code == 404
+    assert client.delete(f"{base}/{p['id']}", headers=mgr).status_code == 204
+
+
+def test_claude_helper_find_import_and_draft(client, world, auth, monkeypatch):
+    zid = world["companies"]["zirka"].id
+    smm = auth("z_smm")
+    base = f"/api/companies/{zid}/prospects"
+    client.post(base, headers=smm, json={"name": "Already Here Auto", "phone": "770-555-0199"})
+
+    # with no API key the helper explains how to turn it on
+    monkeypatch.setattr(ai, "enabled", lambda: False)
+    r = client.post(f"{base}/find", headers=smm, json={"category": "Auto repair", "area": "Smyrna"})
+    assert r.status_code == 424 and "ANTHROPIC_API_KEY" in r.json()["detail"]
+
+    seen = {}
+
+    def fake_find(category, area, count, skip_names):
+        seen["skip"] = skip_names
+        return [
+            {"name": "Smyrna Brake & Tire", "category": category, "area": area, "address": "1 Main St", "phone": "770 555 0123",
+             "website": "", "instagram": "", "facebook": "", "rating": 4.6, "reviews": 180, "maps_url": "https://maps.google.com/?cid=1", "why": "Busy, no site"},
+            {"name": "Already Here Auto", "category": category, "area": area, "address": "", "phone": "", "website": "", "instagram": "",
+             "facebook": "", "rating": None, "reviews": None, "maps_url": "", "why": ""},
+        ]
+
+    monkeypatch.setattr(ai, "find_prospects", fake_find)
+    res = client.post(f"{base}/find", headers=smm, json={"category": "Auto repair", "area": "Smyrna", "count": 5}).json()["results"]
+    assert "Already Here Auto" in seen["skip"]
+    assert [x["duplicate"] for x in res] == [False, True]
+
+    imp = client.post(f"{base}/import", headers=smm, json={"items": [{k: v for k, v in x.items() if k != "duplicate"} for x in res]}).json()
+    assert [p["name"] for p in imp["added"]] == ["Smyrna Brake & Tire"] and imp["skipped"] == ["Already Here Auto"]
+    new = imp["added"][0]
+    assert new["source"] == "ai" and new["has_website"] is False and new["notes"] == "Busy, no site"
+
+    def fake_draft(agency, sender, prospect, history, channel):
+        assert prospect["name"] == "Smyrna Brake & Tire" and prospect["has_website"] is False and channel == "email"
+        return {"subject": "Quick idea", "message": f"Hi from {agency}", "talking_points": ["180 reviews"], "next_step": "Call Tuesday"}
+
+    monkeypatch.setattr(ai, "draft_outreach", fake_draft)
+    d = client.post(f"{base}/{new['id']}/draft", headers=smm, json={"channel": "email"}).json()
+    assert d["subject"] == "Quick idea" and d["message"].startswith("Hi from")
+    assert client.post(f"{base}/{new['id']}/draft", headers=smm, json={"channel": "fax"}).status_code == 422
+
+    def failing(*a, **k):
+        raise ai.AIError("Claude is busy right now. Try again in a minute.")
+
+    monkeypatch.setattr(ai, "draft_outreach", failing)
+    r = client.post(f"{base}/{new['id']}/draft", headers=smm, json={"channel": "call"})
+    assert r.status_code == 424 and "busy" in r.json()["detail"]

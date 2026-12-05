@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     email_from_address: str = "no-reply@portal.local"
     email_max_attempts: int = 5
 
+    # Claude (AI helper on the Prospects page). Leave the key empty to turn the helper off.
+    anthropic_api_key: str = ""
+    ai_model: str = "claude-opus-5-5"
+    market_area: str = "Atlanta, Georgia"  # where we look for prospects
+
     # Worker
     worker_interval_seconds: int = 30
     reminder_hours_before_deadline: int = 24
