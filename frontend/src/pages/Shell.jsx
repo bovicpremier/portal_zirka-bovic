@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
-import { useLiveEvents, useSession, WorkspaceCtx } from "../session";
+import { setSignOutReason, useLiveEvents, useSession, WorkspaceCtx } from "../session";
+import { ProtectionLayer } from "../protection";
+import { AgreementGate } from "./Agreement";
 import { Avatar, Icon, relTime, useToast } from "../ui";
 
 function readableInk(hex) {
@@ -13,9 +15,9 @@ function readableInk(hex) {
 
 export function WsMark({ company }) {
   return (
-    <span className="ws-mark" style={{ background: company.accent_color, color: company.primary_color }}>
-      {company.logo_url ? <img src={company.logo_url} alt="" /> : company.name.replace(/[^A-Za-z]/g, "").slice(0, 1)}
-    </span>
+    company.logo_url
+      ? <span className="ws-mark has-logo"><img src={company.logo_url} alt="" /></span>
+      : <span className="ws-mark" style={{ background: company.accent_color, color: company.primary_color }}>{company.name.replace(/[^A-Za-z]/g, "").slice(0, 1)}</span>
   );
 }
 
@@ -61,7 +63,7 @@ function NotificationsDrawer({ onClose, onChange }) {
 
 export default function Shell({ admin = false }) {
   const { cid } = useParams();
-  const { user, workspaces, signOut } = useSession();
+  const { user, workspaces, signOut, refresh } = useSession();
   const nav = useNavigate();
   const loc = useLocation();
   const toast = useToast();
@@ -91,8 +93,19 @@ export default function Shell({ admin = false }) {
       toast(m.notification.title);
       setTick((t) => t + 1);
       refreshCounts();
+    } else if (m.type === "protection_updated") {
+      refresh();
+    } else if (m.type === "banned") {
+      endSession(m.message);
     }
   });
+
+  const endSession = useCallback((message) => {
+    setSignOutReason(message);
+    signOut();
+    nav("/login", { replace: true });
+  }, [signOut, nav]);
+  const onIdle = useCallback(() => endSession("You were signed out after a period of inactivity."), [endSession]);
 
   if (!admin && !ws) return <Navigate to="/" replace />;
 
@@ -133,8 +146,10 @@ export default function Shell({ admin = false }) {
             <NavLink to="/admin" end><Icon name="home" />Overview</NavLink>
             <NavLink to="/admin/companies"><Icon name="layers" />Companies</NavLink>
             <NavLink to="/admin/users"><Icon name="users" />Users & access</NavLink>
+            <NavLink to="/admin/protection"><Icon name="lock" />Portal protection</NavLink>
             <NavLink to="/admin/audit"><Icon name="shield" />Audit log</NavLink>
             <NavLink to="/admin/emails"><Icon name="send" />Email delivery</NavLink>
+            <NavLink to="/admin/access"><Icon name="lock" />Sales access</NavLink>
             <NavLink to="/admin/system"><Icon name="settings" />System</NavLink>
           </nav>
         ) : (
@@ -145,6 +160,8 @@ export default function Shell({ admin = false }) {
             {can("jobs.review") && link(`${base}/review`, "checks", "Review center", reviewCount || null)}
             {link(`${base}/projects`, "folder", "Projects")}
             {link(`${base}/calendar`, "calendar", "Calendar")}
+            {link(`${base}/growth`, "target", "Growth")}
+            {can("sales.use") && link(`${base}/prospects`, "store", "Prospects")}
             <div className="nav-label">People</div>
             {link(`${base}/messages`, "chat", "Messages")}
             {link(`${base}/team`, "users", "Team")}
@@ -172,7 +189,7 @@ export default function Shell({ admin = false }) {
             <Icon name="bell" />{unread > 0 && <span className="dot">{unread > 99 ? "99+" : unread}</span>}
           </button>
           <div style={{ position: "relative" }}>
-            <button className="btn ghost" style={{ padding: "0 6px" }} onClick={() => setUserMenu(!userMenu)} aria-haspopup="menu"><Avatar user={user} /><span className="hide-sm" style={{ fontWeight: 550 }}>{user.full_name.split(" ")[0]}</span></button>
+            <button className="btn ghost user-chip" style={{ padding: "0 6px" }} onClick={() => setUserMenu(!userMenu)} aria-haspopup="menu"><Avatar user={user} /><span className="hide-sm" style={{ fontWeight: 550 }}>{user.full_name.split(" ")[0]}</span></button>
             {userMenu && (
               <div className="ws-menu" style={{ left: "auto", right: 0, width: 220 }} role="menu">
                 <div style={{ padding: "6px 8px 8px" }}><div style={{ fontWeight: 600 }}>{user.full_name}</div><div className="small faint">{user.email}</div></div>
@@ -186,10 +203,11 @@ export default function Shell({ admin = false }) {
         {notifOpen && <NotificationsDrawer onClose={() => setNotifOpen(false)} onChange={refreshCounts} />}
         <main className="content" onClick={() => { notifOpen && setNotifOpen(false); }}>
           <WorkspaceCtx.Provider value={wsContext}>
-            <Outlet />
+            {!admin && ws.agreement_pending ? <AgreementGate company={ws.company} agreement={ws.agreement_pending} /> : <div className="page" key={loc.pathname}><Outlet /></div>}
           </WorkspaceCtx.Provider>
         </main>
       </div>
+      {!admin && ws.protection && <ProtectionLayer settings={ws.protection} user={user} company={ws.company} onIdle={onIdle} />}
     </div>
   );
 }

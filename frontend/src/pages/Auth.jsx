@@ -1,24 +1,31 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { useSession } from "../session";
-import { Field } from "../ui";
+import { takeSignOutReason, useSession } from "../session";
+import { Field, Icon, PasswordInput } from "../ui";
+import { FestiveBadge } from "../season";
 
 function Layout({ children }) {
   return (
     <div className="auth">
       <aside className="auth-art">
         <div className="auth-brands">
-          <div className="auth-brand"><span className="ws-mark" style={{ background: "#2BB3A3", color: "#0E3B43" }}>Z</span><div><b>ZIRKA</b><div className="small" style={{ opacity: .6 }}>Digital Solutions</div></div></div>
-          <div className="auth-brand"><span className="ws-mark" style={{ background: "#E4572E", color: "#2A1B3D" }}>B</span><div><b>BOVIC</b><div className="small" style={{ opacity: .6 }}>Creative production</div></div></div>
+          <div className="auth-logo"><img src="/logos/zirka-logo.png" alt="ZIRKA Digital Solutions" /></div>
+          <div className="auth-logo light"><img src="/logos/bovic-logo.png" alt="Bovic Premier Cleaning & Painting" /></div>
         </div>
         <div>
+          <FestiveBadge Icon={Icon} text="Season's greetings from ZIRKA & BOVIC" />
           <h2>Every assignment, review and approval — in one place.</h2>
           <p style={{ opacity: .65, maxWidth: 460, marginTop: 14 }}>The workforce portal for staff, freelancers and project teams across both companies.</p>
         </div>
         <div className="small" style={{ opacity: .45 }}>Secure access · Two-factor authentication · Audit-logged</div>
       </aside>
-      <main className="auth-form">{children}</main>
+      <main className="auth-form">
+        <div className="auth-mobile-brands" aria-hidden="true">
+          <span className="dark"><img src="/logos/zirka-logo.png" alt="" /></span><span><img src="/logos/bovic-logo.png" alt="" /></span>
+        </div>
+        {children}
+      </main>
     </div>
   );
 }
@@ -30,7 +37,7 @@ export function Login() {
   const [form, setForm] = useState({ email: "", password: "", remember: false });
   const [challenge, setChallenge] = useState(null);
   const [code, setCode] = useState("");
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(takeSignOutReason);
   const [busy, setBusy] = useState(false);
   if (user) return <Navigate to={loc.state?.from || "/"} replace />;
 
@@ -68,7 +75,7 @@ export function Login() {
         ) : (
           <>
             <Field label="Email"><input className="input" type="email" autoComplete="email" autoFocus required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
-            <Field label="Password"><input className="input" type="password" autoComplete="current-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
+            <Field label="Password"><PasswordInput autoComplete="current-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
             <div className="spread">
               <label className="check"><input type="checkbox" checked={form.remember} onChange={(e) => setForm({ ...form, remember: e.target.checked })} />Keep me signed in</label>
               <Link to="/forgot-password" className="small" style={{ color: "var(--info)" }}>Forgot password?</Link>
@@ -126,8 +133,8 @@ export function ResetPassword() {
         {err && <div className="alert">{err}</div>}
         {ok ? <div className="alert ok">Password updated. Redirecting to sign in…</div> : (
           <>
-            <Field label="New password" help={PW_HELP}><input className="input" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
-            <Field label="Confirm password"><input className="input" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></Field>
+            <Field label="New password" help={PW_HELP}><PasswordInput autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
+            <Field label="Confirm password"><PasswordInput autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></Field>
             <button className="btn primary block">Update password</button>
           </>
         )}
@@ -170,13 +177,13 @@ export function AcceptInvite() {
         {info && (info.existing_account ? (
           <>
             <div className="alert info">You already have an account. Enter your password to add this workspace.</div>
-            <Field label="Password"><input className="input" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
+            <Field label="Password"><PasswordInput value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
           </>
         ) : (
           <>
             <Field label="Full name"><input className="input" required value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></Field>
-            <Field label="Create password" help={PW_HELP}><input className="input" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
-            <Field label="Confirm password"><input className="input" type="password" autoComplete="new-password" value={form.password2} onChange={(e) => setForm({ ...form, password2: e.target.value })} /></Field>
+            <Field label="Create password" help={PW_HELP}><PasswordInput autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
+            <Field label="Confirm password"><PasswordInput autoComplete="new-password" value={form.password2} onChange={(e) => setForm({ ...form, password2: e.target.value })} /></Field>
           </>
         ))}
         {info && <button className="btn primary block">Accept invitation</button>}

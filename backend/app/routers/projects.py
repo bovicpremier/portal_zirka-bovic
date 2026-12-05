@@ -22,7 +22,7 @@ from ..models import (
     utcnow,
 )
 from ..schemas import CommentIn, MilestoneIn, ProjectIn, ProjectUpdate
-from ..services import audit
+from ..services import audit, integrations
 from ..services.notify import notify
 from ..services.storage import store_upload
 
@@ -116,7 +116,7 @@ def create_project(body: ProjectIn, ctx: CompanyContext = Depends(require_perm("
         ctx.db.add(ProjectMember(project_id=p.id, user_id=u.id))
     notify(ctx.db, company=ctx.company, recipients=members, event="project_assigned", title=f"Added to project {p.name}",
            link=f"/c/{ctx.company_id}/projects/{p.id}", email_ctx={"project_name": p.name, "actor_name": ctx.user.full_name,
-           "link": f"{get_settings().frontend_url}/c/{ctx.company_id}/projects/{p.id}"}, exclude_user_id=ctx.user.id)
+           "link": f"{integrations.public_url()}/c/{ctx.company_id}/projects/{p.id}"}, exclude_user_id=ctx.user.id)
     audit.record_ctx(ctx, "project.created", "project", p.id, p.name)
     ctx.db.commit()
     ctx.db.refresh(p)
@@ -169,7 +169,7 @@ def update_project(project_id: int, body: ProjectUpdate, ctx: CompanyContext = D
             ctx.db.add(ProjectMember(project_id=p.id, user_id=u.id))
         notify(ctx.db, company=ctx.company, recipients=added, event="project_assigned", title=f"Added to project {p.name}",
                link=f"/c/{ctx.company_id}/projects/{p.id}", email_ctx={"project_name": p.name, "actor_name": ctx.user.full_name,
-               "link": f"{get_settings().frontend_url}/c/{ctx.company_id}/projects/{p.id}"}, exclude_user_id=ctx.user.id)
+               "link": f"{integrations.public_url()}/c/{ctx.company_id}/projects/{p.id}"}, exclude_user_id=ctx.user.id)
     audit.record_ctx(ctx, "project.updated", "project", p.id, p.name, meta={"fields": sorted(data) + (["members"] if member_ids is not None else [])})
     ctx.db.commit()
     ctx.db.refresh(p)

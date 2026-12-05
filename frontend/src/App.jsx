@@ -1,10 +1,12 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useSession } from "./session";
-import { Loading } from "./ui";
+import { AppSplash } from "./ui";
 import Shell from "./pages/Shell";
 import { AcceptInvite, ForgotPassword, Login, ResetPassword } from "./pages/Auth";
 import Dashboard from "./pages/Dashboard";
 import Jobs from "./pages/Jobs";
+import Growth from "./pages/Growth";
+import Prospects from "./pages/Prospects";
 import JobDetail from "./pages/JobDetail";
 import ReviewCenter from "./pages/ReviewCenter";
 import { ProjectDetail, Projects } from "./pages/Projects";
@@ -19,7 +21,7 @@ import Admin from "./pages/Admin";
 function RequireAuth({ children }) {
   const { loading, user } = useSession();
   const loc = useLocation();
-  if (loading) return <Loading />;
+  if (loading) return <AppSplash />;
   if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
   return children;
 }
@@ -60,6 +62,8 @@ export default function App() {
         <Route path="performance/:userId" element={<Performance />} />
         <Route path="messages" element={<Messages />} />
         <Route path="calendar" element={<CalendarPage />} />
+        <Route path="growth" element={<Growth />} />
+        <Route path="prospects" element={<Prospects />} />
         <Route path="reports" element={<Reports />} />
         <Route path="settings" element={<Settings />} />
       </Route>

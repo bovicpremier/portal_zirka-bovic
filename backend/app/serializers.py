@@ -9,7 +9,11 @@ from .permissions import ROLE_LABELS
 def user_brief(u: User | None) -> dict | None:
     if not u:
         return None
-    return {"id": u.id, "full_name": u.full_name, "email": u.email, "job_title": u.job_title}
+    return {"id": u.id, "full_name": u.full_name, "email": u.email, "job_title": u.job_title, "avatar_url": avatar_url(u)}
+
+
+def avatar_url(u: User) -> str | None:
+    return f"/api/avatars/{u.avatar_key.split('/', 1)[1]}" if u.avatar_key else None
 
 
 def company(c: Company) -> dict:
@@ -28,6 +32,7 @@ def member(m: Membership) -> dict:
         "role_label": ROLE_LABELS[m.role],
         "department": {"id": m.department.id, "name": m.department.name} if m.department else None,
         "is_active": m.is_active,
+        "features": m.features or [],
         "joined_at": m.created_at,
     }
 

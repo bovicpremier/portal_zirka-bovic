@@ -12,11 +12,13 @@ DEFAULT_DEPARTMENTS = [
     ("Management", "Project and team management"),
 ]
 
+# Brand colours and logos follow zirkadigitalsolutions.com and boviccleaning.com.
+# Logos are served by the frontend from frontend/public/logos.
 COMPANIES = [
     {"slug": "zirka", "name": "ZIRKA Digital Solutions", "tagline": "Digital solutions that move business forward",
-     "primary_color": "#0E3B43", "accent_color": "#2BB3A3"},
-    {"slug": "bovic", "name": "BOVIC", "tagline": "Creative production & growth",
-     "primary_color": "#2A1B3D", "accent_color": "#E4572E"},
+     "primary_color": "#0A2C1F", "accent_color": "#B87333", "logo_url": "/logos/zirka-mark.png"},
+    {"slug": "bovic", "name": "BOVIC", "tagline": "Premier cleaning & painting solutions",
+     "primary_color": "#172A54", "accent_color": "#D92F78", "logo_url": "/logos/bovic-mark.png"},
 ]
 
 

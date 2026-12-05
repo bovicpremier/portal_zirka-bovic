@@ -37,6 +37,22 @@ class Settings(BaseSettings):
     email_from_address: str = "no-reply@portal.local"
     email_max_attempts: int = 5
 
+    # Claude (AI helper on the Prospects page). Leave the key empty to turn the helper off.
+    anthropic_api_key: str = ""
+    ai_model: str = "claude-opus-5-5"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.8-flash"
+    ai_find_provider: str = "gemini"  # who finds businesses: gemini (Google Maps + Search) or claude
+    ai_write_provider: str = "claude"  # who writes outreach: claude or gemini
+    market_area: str = "Atlanta, Georgia"  # where the agency is based (used in outreach)
+    search_region: str = "United States"  # where Claude looks for prospects
+    outreach_postal_address: str = ""  # required in every sales email (US CAN-SPAM law)
+    outreach_daily_limit: int = 40  # sales emails per workspace per day, to protect the sending domain
+    outreach_drafts_per_day: int = 15  # emails the AI pre-writes each morning per workspace
+    drafts_start_hour_utc: int = 10  # when the morning drafts start (10 UTC = 5-6am in Atlanta)
+    weekly_report_hour_utc: int = 12  # Monday hour (UTC) the weekly sales report goes out
+    ai_searches_per_pass: int = 1  # automatic searches the worker runs per pass (each takes 1-2 minutes)
+
     # Worker
     worker_interval_seconds: int = 30
     reminder_hours_before_deadline: int = 24

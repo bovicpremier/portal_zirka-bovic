@@ -29,7 +29,7 @@ from ..models import (
     utcnow,
 )
 from ..schemas import CommentIn, JobIn, JobUpdate, PublishedUrlIn, PublishIn, ReviewIn, StatusAction
-from ..services import audit
+from ..services import audit, protection
 from ..services.notify import job_email_context, job_link, notify
 from ..services.storage import get_storage, store_upload
 from ..services.workflow import ACTIVE, PUBLISHABLE_TYPES, WORKABLE, next_reference, transition
@@ -430,6 +430,16 @@ def submit_work(
     return ser.submission(sub)
 
 
+def feedback_message(note: str | None, rating: int | None) -> str | None:
+    """The feedback block of the review email: the reviewer's note plus their rating as stars."""
+    parts = []
+    if rating:
+        parts.append(f"Rating: {'★' * rating}{'☆' * (5 - rating)} ({rating}/5)")
+    if note and note.strip():
+        parts.append(f"Feedback: {note.strip()}")
+    return " — ".join(parts) or None
+
+
 @router.post("/submissions/{submission_id}/review")
 def review_submission(submission_id: int, body: ReviewIn, ctx: CompanyContext = Depends(require_perm("jobs.review"))):
     sub = ctx.get_owned(Submission, submission_id, "Submission")
@@ -442,7 +452,7 @@ def review_submission(submission_id: int, body: ReviewIn, ctx: CompanyContext = 
         raise HTTPException(422, "Please explain what needs to change")
     sub.reviewed_by_id, sub.reviewed_at, sub.review_note, sub.rating = ctx.user.id, utcnow(), body.note, body.rating
     recipients = [sub.submitted_by] if sub.submitted_by else [a.user for a in job.assignments]
-    email_ctx = {**job_email_context(ctx.db, job), "actor_name": ctx.user.full_name, "message": body.note}
+    email_ctx = {**job_email_context(ctx.db, job), "actor_name": ctx.user.full_name, "message": feedback_message(body.note, body.rating)}
     link = f"/c/{ctx.company_id}/jobs/{job.id}"
 
     if body.decision == "approve":
@@ -495,13 +505,19 @@ def download(file_id: int, inline: bool = False, ctx: CompanyContext = Depends(g
         from .projects import _load_project
 
         _load_project(ctx, f.project_id)
+    disp = "inline" if inline and f.content_type.startswith(("image/", "video/", "audio/", "application/pdf")) else "attachment"
+    blocked = protection.downloads_blocked(ctx.user, ctx.membership, ctx.company)
+    if blocked and disp == "attachment":
+        audit.record_ctx(ctx, "protection.download_blocked", "file", f.id, f.filename)
+        ctx.db.commit()
+        raise HTTPException(403, "Downloads are disabled for your account. You can preview files in the browser.")
     storage = get_storage()
-    url = storage.presigned_url(f.storage_key, f.filename)
-    audit.record_ctx(ctx, "file.downloaded", "file", f.id, f.filename)
+    # A presigned URL is a portable download link, so restricted users are always streamed through the API instead.
+    url = None if blocked else storage.presigned_url(f.storage_key, f.filename)
+    audit.record_ctx(ctx, "file.previewed" if blocked else "file.downloaded", "file", f.id, f.filename)
     ctx.db.commit()
     if url:
         return RedirectResponse(url)
-    disp = "inline" if inline and f.content_type.startswith(("image/", "video/", "audio/", "application/pdf")) else "attachment"
     headers = {"Content-Disposition": f'{disp}; filename="{f.filename}"', "X-Content-Type-Options": "nosniff",
                "Content-Length": str(f.size_bytes), "Cache-Control": "private, max-age=0"}
     media = f.content_type if disp == "inline" else "application/octet-stream"

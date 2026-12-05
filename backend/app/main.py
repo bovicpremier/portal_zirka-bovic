@@ -12,7 +12,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from .config import BASE_DIR, get_settings
 from .db import SessionLocal
 from .deps import user_from_token
-from .routers import admin, auth, communication, company, jobs, performance, projects, reports
+from .routers import admin, agreement, auth, avatars, communication, growth, prospects, site, company, jobs, performance, projects, reports
 from .services.realtime import hub
 
 settings = get_settings()
@@ -65,7 +65,7 @@ async def unhandled(request: Request, exc: Exception):
     return JSONResponse({"detail": "An unexpected error occurred. It has been logged."}, status_code=500)
 
 
-for r in (auth.router, admin.router, company.router, jobs.router, projects.router, communication.router, performance.router, reports.router):
+for r in (auth.router, avatars.router, site.router, admin.router, company.router, agreement.router, jobs.router, projects.router, communication.router, performance.router, reports.router, growth.router, prospects.router, prospects.public_router, prospects.preview_router):
     app.include_router(r)
 
 

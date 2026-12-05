@@ -11,6 +11,7 @@ from datetime import date, datetime, timezone
 from sqlalchemy import (
     JSON,
     Boolean,
+    Column,
     Date,
     DateTime,
     Enum,
@@ -20,6 +21,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Table,
     Text,
     UniqueConstraint,
 )
@@ -107,6 +109,8 @@ class Company(Base):
     accent_color: Mapped[str] = mapped_column(String(9), default="#E8A33D")
     email_from_name: Mapped[str | None] = mapped_column(String(150))
     performance_weights: Mapped[dict | None] = mapped_column(JSON)
+    protection: Mapped[dict | None] = mapped_column(JSON)  # portal protection toggles, see services/protection.py
+    agreement: Mapped[dict | None] = mapped_column(JSON)  # {enabled, title, body, version, updated_at}, see routers/agreement.py
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
@@ -122,6 +126,8 @@ class User(Base):
     job_title: Mapped[str | None] = mapped_column(String(150))
     phone: Mapped[str | None] = mapped_column(String(50))
     bio: Mapped[str | None] = mapped_column(Text)
+    # Profile photo: storage key of a server re-encoded square JPEG (random name, so the URL is unguessable).
+    avatar_key: Mapped[str | None] = mapped_column(String(255), index=True)
     timezone: Mapped[str] = mapped_column(String(64), default="UTC")
     totp_secret: Mapped[str | None] = mapped_column(String(64))
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -129,7 +135,15 @@ class User(Base):
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # A ban is set by the super administrator; it blocks sign-in everywhere and revokes sessions.
+    banned_at: Mapped[datetime | None] = mapped_column(DateTime)
+    banned_reason: Mapped[str | None] = mapped_column(String(500))
+    banned_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    @property
+    def is_banned(self) -> bool:
+        return self.banned_at is not None
 
     memberships: Mapped[list[Membership]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
@@ -156,11 +170,28 @@ class Membership(Base):
     role: Mapped[Role] = mapped_column(_enum(Role))
     department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id", ondelete="SET NULL"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    features: Mapped[list | None] = mapped_column(JSON)  # extra features an admin granted, see permissions.GRANTABLE
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     user: Mapped[User] = relationship(back_populates="memberships")
     company: Mapped[Company] = relationship()
     department: Mapped[Department | None] = relationship()
+
+
+class AgreementAcceptance(Base):
+    """A member's signature on one version of their company's work agreement."""
+
+    __tablename__ = "agreement_acceptances"
+    __table_args__ = (UniqueConstraint("company_id", "user_id", "version"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    signature: Mapped[str] = mapped_column(String(150))  # the full name the member typed
+    ip_address: Mapped[str | None] = mapped_column(String(64))
+    accepted_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    user: Mapped[User] = relationship()
 
 
 class Invitation(Base):
@@ -431,6 +462,9 @@ class EmailOutbox(Base):
     to_email: Mapped[str] = mapped_column(String(255))
     subject: Mapped[str] = mapped_column(String(255))
     html: Mapped[str] = mapped_column(Text)
+    text: Mapped[str | None] = mapped_column(Text)  # plain-text version (outreach emails)
+    reply_to: Mapped[str | None] = mapped_column(String(255))
+    unsubscribe_url: Mapped[str | None] = mapped_column(String(500))
     status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # pending|sent|failed
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     last_error: Mapped[str | None] = mapped_column(Text)
@@ -486,3 +520,187 @@ class AuditLog(Base):
     ip_address: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
     actor: Mapped[User | None] = relationship()
+
+
+# --------------------------------------------------------------------------- site-wide settings
+class AppSetting(Base):
+    """Small key/value store for settings that belong to the whole portal (e.g. seasonal theme)."""
+    __tablename__ = "app_settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON)
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+# --------------------------------------------------------------------------- growth: big pages, daily tasks, targets
+class TargetPage(Base):
+    """A big account the team should engage with (comment, share, collaborate) to grow reach."""
+    __tablename__ = "target_pages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    platform: Mapped[str] = mapped_column(String(20))  # instagram | tiktok | facebook | x | linkedin | youtube | other
+    name: Mapped[str] = mapped_column(String(150))
+    handle: Mapped[str | None] = mapped_column(String(150))
+    url: Mapped[str | None] = mapped_column(String(500))
+    followers: Mapped[int | None] = mapped_column(Integer)
+    niche: Mapped[str | None] = mapped_column(String(100))
+    notes: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+routine_assignees = Table(
+    "routine_assignees", Base.metadata,
+    Column("routine_id", ForeignKey("routines.id", ondelete="CASCADE"), primary_key=True),
+    Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class Routine(Base):
+    """A daily task, e.g. "Engage with 10 posts from our big pages" or "Publish 2 posts"."""
+    __tablename__ = "routines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(20), default="engage")  # engage | post | other
+    platform: Mapped[str | None] = mapped_column(String(20))
+    quantity: Mapped[int] = mapped_column(Integer, default=1)
+    days: Mapped[str] = mapped_column(String(7), default="0123456")  # Mon=0 … Sun=6
+    page_ids: Mapped[list | None] = mapped_column(JSON)  # big pages to engage with
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    assignees: Mapped[list[User]] = relationship(secondary=routine_assignees, lazy="selectin")
+
+
+class TaskLog(Base):
+    """How much of a daily task one person did on one day."""
+    __tablename__ = "task_logs"
+    __table_args__ = (UniqueConstraint("routine_id", "user_id", "day", name="uq_task_log_day"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    routine_id: Mapped[int] = mapped_column(ForeignKey("routines.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    day: Mapped[date] = mapped_column(Date, index=True)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    links: Mapped[list | None] = mapped_column(JSON)
+    note: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class Goal(Base):
+    """A weekly or monthly target for one person or the whole team."""
+    __tablename__ = "goals"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)  # None = whole team
+    title: Mapped[str] = mapped_column(String(200))
+    metric: Mapped[str] = mapped_column(String(20))  # posts | engagements | tasks | custom
+    platform: Mapped[str | None] = mapped_column(String(20))
+    target: Mapped[int] = mapped_column(Integer)
+    period: Mapped[str] = mapped_column(String(10), default="month")  # week | month
+    manual_value: Mapped[int] = mapped_column(Integer, default=0)  # for custom goals, e.g. followers gained
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    user: Mapped[User | None] = relationship(foreign_keys=[user_id])
+
+
+# --------------------------------------------------------------------------- prospects: businesses we pitch our services to
+class Prospect(Base):
+    """A local business we could market (often one with no website or social media yet)."""
+    __tablename__ = "prospects"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str | None] = mapped_column(String(100))  # e.g. Roofing, Restaurant, Barbershop
+    area: Mapped[str | None] = mapped_column(String(100))  # e.g. Marietta, Decatur, Buckhead
+    address: Mapped[str | None] = mapped_column(String(300))
+    contact_name: Mapped[str | None] = mapped_column(String(150))
+    phone: Mapped[str | None] = mapped_column(String(50))
+    email: Mapped[str | None] = mapped_column(String(200))
+    website: Mapped[str | None] = mapped_column(String(500))
+    instagram: Mapped[str | None] = mapped_column(String(300))
+    facebook: Mapped[str | None] = mapped_column(String(300))
+    maps_url: Mapped[str | None] = mapped_column(String(800))
+    has_website: Mapped[bool] = mapped_column(Boolean, default=False)
+    has_social: Mapped[bool] = mapped_column(Boolean, default=False)
+    rating: Mapped[float | None] = mapped_column(Float)
+    reviews: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str | None] = mapped_column(String(50))  # google_maps | walk_in | referral | sos | chamber | ai | other
+    need: Mapped[str | None] = mapped_column(String(20))  # website | social | hiring: what they're missing
+    stage: Mapped[str] = mapped_column(String(20), default="found", index=True)  # found | contacted | meeting | proposal | won | lost
+    value: Mapped[int | None] = mapped_column(Integer)  # expected monthly value in USD
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    next_follow_up: Mapped[date | None] = mapped_column(Date, index=True)
+    last_contacted_at: Mapped[datetime | None] = mapped_column(DateTime)
+    notes: Mapped[str | None] = mapped_column(Text)
+    lost_reason: Mapped[str | None] = mapped_column(String(300))
+    email_opt_out: Mapped[bool] = mapped_column(Boolean, default=False)  # asked us to stop emailing
+    opted_out_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # free website mockup made by the AI, shared at /api/preview/<token>
+    mockup_token: Mapped[str | None] = mapped_column(String(40), unique=True, index=True)
+    mockup_html: Mapped[str | None] = mapped_column(Text)
+    mockup_at: Mapped[datetime | None] = mapped_column(DateTime)
+    mockup_views: Mapped[int] = mapped_column(Integer, default=0)
+    mockup_viewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # once won: the client and launch project made from it
+    client_id: Mapped[int | None] = mapped_column(ForeignKey("clients.id", ondelete="SET NULL"))
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+
+
+class ProspectActivity(Base):
+    """Something that happened with a prospect: a call, a visit, a message, a note or a stage change."""
+    __tablename__ = "prospect_activities"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    prospect_id: Mapped[int] = mapped_column(ForeignKey("prospects.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # call | visit | email | message | note | stage
+    stage: Mapped[str | None] = mapped_column(String(20))  # the stage moved to, for kind == "stage"
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    user: Mapped[User | None] = relationship(foreign_keys=[user_id])
+
+
+class LeadSearch(Base):
+    """A saved search Claude runs by itself on chosen days, adding new prospects."""
+    __tablename__ = "lead_searches"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    need: Mapped[str] = mapped_column(String(20), default="website")  # website | social | hiring
+    category: Mapped[str] = mapped_column(String(100))  # e.g. Roofing; "Any small business" allowed
+    location: Mapped[str | None] = mapped_column(String(100))  # city, state or ZIP; empty = anywhere in the US (rotates cities)
+    count: Mapped[int] = mapped_column(Integer, default=10)
+    days: Mapped[str] = mapped_column(String(7), default="01234")  # Mon=0
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    rotation: Mapped[int] = mapped_column(Integer, default=0)  # which US city is next, for "anywhere"
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_location: Mapped[str | None] = mapped_column(String(100))
+    last_added: Mapped[int | None] = mapped_column(Integer)
+    last_error: Mapped[str | None] = mapped_column(String(300))
+    total_added: Mapped[int] = mapped_column(Integer, default=0)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+
+
+class OutreachDraft(Base):
+    """An email the AI wrote overnight for a prospect that's due one; a person checks it and sends it."""
+    __tablename__ = "outreach_drafts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    prospect_id: Mapped[int] = mapped_column(ForeignKey("prospects.id", ondelete="CASCADE"), unique=True)
+    kind: Mapped[str] = mapped_column(String(20), default="first")  # first | follow_up
+    subject: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    written_by: Mapped[str | None] = mapped_column(String(20))  # Claude / Gemini
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+

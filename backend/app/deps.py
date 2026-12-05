@@ -9,6 +9,7 @@ from .db import get_db
 from .models import Company, Membership, Role, User
 from .permissions import MANAGEMENT_ROLES, permissions_for
 from .security import decode_token
+from .services.agreement import pending_for as agreement_pending_for
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -20,7 +21,7 @@ def user_from_token(db: Session, token: str | None) -> User | None:
     if not data:
         return None
     user = db.get(User, int(data["sub"]))
-    if not user or not user.is_active or user.token_version != data.get("tv"):
+    if not user or not user.is_active or user.is_banned or user.token_version != data.get("tv"):
         return None
     return user
 
@@ -97,8 +98,12 @@ def get_company_context(
     if not membership and not user.is_super_admin:
         # Do not reveal whether the company exists to outsiders.
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Company not found")
-    perms = permissions_for(membership.role if membership else None, user.is_super_admin)
+    perms = permissions_for(membership.role if membership else None, user.is_super_admin, membership.features if membership else None)
     ip = request.client.host if request.client else None
+    # Until a required work agreement is signed, only the agreement endpoints are open.
+    if not request.url.path.startswith(f"/api/companies/{company_id}/agreement"):
+        if agreement_pending_for(db, company, user, membership):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Please read and sign the work agreement first")
     return CompanyContext(db=db, user=user, company=company, membership=membership, permissions=perms, ip=ip)
 
 

@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import BASE_DIR, get_settings
+from . import integrations
 from ..models import Company, EmailOutbox, utcnow
 
 log = logging.getLogger("portal.mailer")
@@ -27,7 +28,12 @@ def _send_smtp(settings, from_name: str, msg_row: EmailOutbox) -> None:
     msg["Subject"] = msg_row.subject
     msg["From"] = formataddr((from_name, settings.email_from_address))
     msg["To"] = msg_row.to_email
-    msg.set_content("This message requires an HTML-capable email client.")
+    if msg_row.reply_to:
+        msg["Reply-To"] = msg_row.reply_to
+    if msg_row.unsubscribe_url:
+        msg["List-Unsubscribe"] = f"<{msg_row.unsubscribe_url}>"
+        msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+    msg.set_content(msg_row.text or "This message requires an HTML-capable email client.")
     msg.add_alternative(msg_row.html, subtype="html")
     if settings.smtp_port == 465:
         server = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, context=ssl.create_default_context(), timeout=30)
@@ -37,7 +43,7 @@ def _send_smtp(settings, from_name: str, msg_row: EmailOutbox) -> None:
             server.starttls(context=ssl.create_default_context())
     with server:
         if settings.smtp_user:
-            server.login(settings.smtp_user, settings.smtp_password)
+            server.login(settings.smtp_user, integrations.get("smtp_password"))
         server.send_message(msg)
 
 

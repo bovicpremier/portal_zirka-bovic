@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -86,6 +87,25 @@ class CompanyUpdate(BaseModel):
     accent_color: str | None = Field(None, pattern=r"^#[0-9A-Fa-f]{6}$")
     email_from_name: str | None = None
     performance_weights: dict[str, float] | None = None
+
+
+class ProtectionIn(BaseModel):
+    anti_screenshot: bool = False
+    watermark: bool = False
+    disable_copy: bool = False
+    disable_print: bool = False
+    block_devtools: bool = False
+    block_downloads: bool = False
+    idle_timeout_minutes: int = Field(0, ge=0, le=480)
+    apply_to_managers: bool = False
+
+
+class BanIn(BaseModel):
+    reason: str | None = Field(None, max_length=500)
+
+
+class ProtectionEventIn(BaseModel):
+    kind: Literal["screenshot_key", "devtools_key", "print", "copy", "save_key", "context_menu"]
 
 
 class DepartmentIn(BaseModel):
@@ -247,3 +267,7 @@ class EmailTemplateIn(BaseModel):
 
 
 SubmissionStageT = SubmissionStage
+
+
+class ThemeIn(BaseModel):
+    mode: Literal["auto", "on", "off"]

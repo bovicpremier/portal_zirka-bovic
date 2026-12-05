@@ -15,6 +15,7 @@ from ..models import (
     PerformanceReview,
     Role,
     Submission,
+    SubmissionStage,
     SubmissionStatus,
     User,
     utcnow,
@@ -23,6 +24,7 @@ from ..permissions import ROLE_LABELS, STAFF_ROLES
 from ..schemas import ReviewCreate
 from ..services import audit, performance
 from ..services.notify import notify
+from ..services.workflow import PUBLISHABLE_TYPES
 
 router = APIRouter(prefix="/api/companies/{company_id}", tags=["performance"])
 
@@ -131,13 +133,34 @@ def my_dashboard(ctx: CompanyContext = Depends(get_company_context)):
     notes = ctx.db.scalars(select(Notification).where(Notification.user_id == uid, Notification.company_id == ctx.company_id).order_by(Notification.id.desc()).limit(8)).all()
     perf = performance.compute(ctx.db, ctx.company, uid)
     jobs_by_id = {j.id: j for j in jobs}
+
+    # One simple list for the worker: everything open, plus what was approved in the last two weeks.
+    recent_cutoff = now - timedelta(days=14)
+    card_jobs = [j for j in jobs if j.status not in (S.cancelled, S.approved, S.completed)
+                 or (j.approved_at or j.completed_at or j.updated_at or now) >= recent_cutoff and j.status in (S.approved, S.completed)]
+    card_jobs.sort(key=lambda j: (j.status in (S.approved, S.completed), j.deadline is None, j.deadline or now))
+    all_subs = ctx.db.scalars(select(Submission).where(Submission.job_id.in_([j.id for j in card_jobs] or [0]))
+                              .order_by(Submission.version)).all() if card_jobs else []
+    by_job: dict[int, list[Submission]] = {}
+    for s in all_subs:
+        by_job.setdefault(s.job_id, []).append(s)
+
+    def card(j: Job) -> dict:
+        subs_j = by_job.get(j.id, [])
+        latest = subs_j[-1] if subs_j else None
+        return {**ser.job(j), "acknowledged": bool(my_assign[j.id].acknowledged_at), "allows_drafts": j.job_type in PUBLISHABLE_TYPES,
+                "draft_approved": any(s.stage == SubmissionStage.draft and s.status == SubmissionStatus.approved for s in subs_j),
+                "latest_submission": {"id": latest.id, "version": latest.version, "stage": latest.stage.value, "status": latest.status.value,
+                                      "review_note": latest.review_note, "rating": latest.rating, "reviewed_by": ser.user_brief(latest.reviewed_by),
+                                      "reviewed_at": latest.reviewed_at, "created_at": latest.created_at} if latest else None}
     reviewed = [s for s in subs if s.status in (SubmissionStatus.approved, SubmissionStatus.rejected, SubmissionStatus.revision_requested)]
     return {
         "profile": {**ser.user_brief(ctx.user), "role": ctx.role.value if ctx.role else "super_admin",
                     "role_label": ROLE_LABELS[ctx.role] if ctx.role else "Super Administrator",
                     "department": ctx.membership.department.name if ctx.membership and ctx.membership.department else None,
                     "member_since": ctx.membership.created_at if ctx.membership else None},
-        "counts": {k: len(v) for k, v in buckets.items()} | {"total": len(jobs)},
+        "counts": {k: len(v) for k, v in buckets.items()} | {"total": len(jobs), "in_review": sum(1 for j in jobs if j.status == S.under_review)},
+        "my_jobs": [card(j) for j in card_jobs[:20]],
         "new_assignments": [ser.job(j) for j in buckets["new"]],
         "active_jobs": [ser.job(j) for j in sorted(buckets["pending"] + buckets["in_progress"] + buckets["overdue"], key=lambda j: (j.deadline is None, j.deadline or now))][:12],
         "upcoming_deadlines": [ser.job(j) for j in upcoming],

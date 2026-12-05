@@ -3,7 +3,62 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, download } from "../api";
 import { HBars, ScoreRing, WeeklyBars } from "../charts";
 import { useSession, useWorkspace } from "../session";
-import { Avatar, Card, Empty, Field, Icon, Loading, Modal, PageHead, Segmented, fmtDate, pct, useAction, useAsync } from "../ui";
+import { Avatar, Card, Empty, Field, Icon, Loading, Modal, PageHead, Segmented, Stars, fmtDate, pct, useAction, useAsync, LoadError } from "../ui";
+
+/** Plain-language band for a 0–100 score. */
+export function levelFor(score) {
+  if (score == null) return { label: "Getting started", color: "var(--text-3)", note: "Your score appears once your first work has been reviewed." };
+  if (score >= 85) return { label: "Excellent", color: "var(--ok)", note: "Outstanding, reliable work. Keep it up!" };
+  if (score >= 70) return { label: "Good", color: "var(--info)", note: "Solid, dependable work, with a little room to grow." };
+  if (score >= 50) return { label: "Fair", color: "var(--warn)", note: "You're getting there. Focus on the tip below." };
+  return { label: "Needs attention", color: "var(--bad)", note: "Let's turn this around. Start with the tip below." };
+}
+
+const TIPS = {
+  on_time_delivery: "Submit before the deadline. If a deadline is at risk, tell your manager early in the job's discussion.",
+  first_pass_approval: "Re-read the brief and check every required deliverable before you submit, so work is approved first time.",
+  quality_rating: "Ask your manager what “great” looks like for this client and use their feedback on your next job.",
+  completion_rate: "Avoid letting jobs go overdue. Acknowledge new jobs quickly and upload as soon as work is ready.",
+};
+const METRIC_NAMES = { on_time_delivery: "On-time delivery", first_pass_approval: "Approved first time", quality_rating: "Quality rating", completion_rate: "Completion" };
+
+function PerformanceSummary({ data }) {
+  const level = levelFor(data.score);
+  const measured = data.breakdown.filter((b) => b.value != null);
+  const weakest = measured.length ? measured.reduce((a, b) => (b.value < a.value ? b : a)) : null;
+  if (!measured.length) return (
+    <section className="perf-hero empty enter">
+      <span className="hero-score-ico"><Icon name="chart" size={24} /></span>
+      <div className="grow">
+        <div className="level">No score yet</div>
+        <p style={{ margin: "4px 0 0" }}>Your score appears once your first piece of work has been reviewed. Upload on time and act on feedback to start strong.</p>
+      </div>
+    </section>
+  );
+  return (
+    <section className="perf-hero enter" style={{ "--lv": level.color }}>
+      <ScoreRing value={data.score} />
+      <div className="grow" style={{ minWidth: 220 }}>
+        <div className="level">{level.label}</div>
+        <p style={{ margin: "4px 0 10px" }}>{level.note}</p>
+        <div className="perf-metrics">
+          {data.breakdown.map((b, i) => (
+            <div key={b.key} className="perf-metric" style={{ "--i": i }}>
+              <div className="spread small"><span>{METRIC_NAMES[b.key]}</span><b>{b.value == null ? "—" : `${Math.round(b.value)}%`}</b></div>
+              <div className="meter"><i style={{ width: `${b.value ?? 0}%` }} /></div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="perf-side">
+        <div className="small muted">Average rating</div>
+        <div style={{ fontSize: 22, fontWeight: 650 }}>{data.avg_rating ? `${data.avg_rating} / 5` : "—"}</div>
+        <Stars value={data.avg_rating} size={18} />
+        {weakest && weakest.value < 90 && <div className="tip"><b>Tip to improve {METRIC_NAMES[weakest.key].toLowerCase()}:</b> {TIPS[weakest.key]}</div>}
+      </div>
+    </section>
+  );
+}
 
 const PERIODS = [{ value: "week", label: "This week" }, { value: "month", label: "This month" }, { value: "quarter", label: "90 days" }, { value: "all", label: "All time" }];
 
@@ -64,7 +119,7 @@ function Individual({ userId }) {
   const [reviewing, setReviewing] = useState(false);
   const { data, loading, error, reload } = useAsync(() => api(`/companies/${cid}/performance/users/${userId}`, { params: { period: period === "all" ? null : period } }), [cid, userId, period]);
   if (loading) return <Loading />;
-  if (error) return <Empty title="Not available">{error.message}</Empty>;
+  if (error) return <LoadError error={error} />;
   const self = userId === user.id;
   return (
     <>
@@ -73,11 +128,11 @@ function Individual({ userId }) {
         <Segmented options={PERIODS} value={period} onChange={setPeriod} />
         {!self && can("performance.review") && <button className="btn primary" onClick={() => setReviewing(true)}><Icon name="edit" />Write review</button>}
       </PageHead>
+      <PerformanceSummary data={data} />
       <div className="grid g-main" style={{ marginBottom: 16 }}>
-        <Card title="Score breakdown">
-          <div className="row" style={{ gap: 24, alignItems: "flex-start", flexWrap: "wrap" }}>
-            <ScoreRing value={data.score} />
-            <div className="grow" style={{ minWidth: 260 }}>
+        {data.breakdown.some((b) => b.value != null) && <Card title="Score breakdown">
+          <div>
+            <div>
               <table className="data" style={{ fontSize: 13 }}>
                 <thead><tr><th>Metric</th><th className="num">Value</th><th className="num">Weight</th><th className="num">Points</th></tr></thead>
                 <tbody>{data.breakdown.map((b) => (
@@ -89,7 +144,7 @@ function Individual({ userId }) {
               </table>
             </div>
           </div>
-        </Card>
+        </Card>}
         <Card title="Workload">
           <HBars rows={[
             { label: "Assigned", value: data.total_assigned }, { label: "Completed", value: data.completed, color: "var(--ok)" },
