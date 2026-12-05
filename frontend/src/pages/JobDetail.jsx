@@ -5,7 +5,7 @@ import { useSession, useWorkspace } from "../session";
 import {
   Avatar, AvatarStack, Card, DueChip, Empty, Field, FileChip, Icon, JOB_STATUS, JOB_TYPES, Loading, Modal, PageHead, Priority, StatusPill, StatusTracker, SUB_STATUS,
   fmtBytes, fmtDate, fmtDateTime, relTime, titleCase, useAction, useAsync,
-  LoadError, celebrate,
+  LoadError, MoreMenu, celebrate,
 } from "../ui";
 import { JobForm } from "./Jobs";
 
@@ -177,28 +177,6 @@ function PreviewModal({ file, onClose }) {
 }
 
 const TYPE_ICON = { general: "layers", video: "play", social_media: "megaphone", web_development: "globe", administrative: "file" };
-
-/** Small "⋯" button that opens a menu of less common actions. */
-function MoreMenu({ label, children }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef();
-  useEffect(() => {
-    if (!open) return;
-    const off = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
-    const esc = (e) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", off);
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", off); document.removeEventListener("keydown", esc); };
-  }, [open]);
-  return (
-    <div className="more-menu" ref={ref}>
-      <button className={`btn icon-only ${open ? "on" : ""}`} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
-        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor" /><circle cx="12" cy="12" r="1.8" fill="currentColor" /><circle cx="19" cy="12" r="1.8" fill="currentColor" /></svg>
-      </button>
-      {open && <div className="menu-pop" role="menu" onClick={() => setOpen(false)}>{children}</div>}
-    </div>
-  );
-}
 
 const previewable = (f) => /^(video|image)\//.test(f.content_type) || f.content_type === "application/pdf";
 

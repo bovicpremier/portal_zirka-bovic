@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useWorkspace } from "../session";
-import { Avatar, Card, Empty, Field, Icon, Loading, Modal, PageHead, Tabs, fmtDate, relTime, useAction, useAsync } from "../ui";
+import { Avatar, Card, CountUp, Empty, Field, Icon, LayoutToggle, Loading, Modal, MoreMenu, PageHead, Tabs, fmtDate, relTime, useAction, useAsync, usePref } from "../ui";
 
 export default function Team() {
   const { cid, can } = useWorkspace();
@@ -13,12 +13,14 @@ export default function Team() {
   if (can("clients.view")) tabs.push({ value: "clients", label: "Clients" });
   return (
     <>
-      <PageHead title="Team" sub="Staff, freelancers and contractors in this workspace." />
+      <PageHead eyebrow="People" title="Team" sub="Staff, freelancers and contractors in this workspace." />
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
-      {tab === "members" && <Members cid={cid} can={can} />}
-      {tab === "invites" && <Invites cid={cid} />}
-      {tab === "departments" && <Departments cid={cid} can={can} />}
-      {tab === "clients" && <Clients cid={cid} can={can} />}
+      <div className="swing-in" key={tab}>
+        {tab === "members" && <Members cid={cid} can={can} />}
+        {tab === "invites" && <Invites cid={cid} />}
+        {tab === "departments" && <Departments cid={cid} can={can} />}
+        {tab === "clients" && <Clients cid={cid} can={can} />}
+      </div>
     </>
   );
 }
@@ -32,18 +34,73 @@ function Members({ cid, can }) {
   const depts = useAsync(() => api(`/companies/${cid}/departments`), [cid]);
   const { data, loading, reload } = useAsync(() => api(`/companies/${cid}/members`, { params: { q, role, include_inactive: inactive } }), [cid, q, role, inactive]);
   const [inviting, setInviting] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [layout, setLayout] = usePref("team.layout", "cards");
   const [run] = useAction();
   const manage = can("users.manage");
   const update = async (m, body, msg) => { await run(() => api(`/companies/${cid}/members/${m.membership_id}`, { method: "PATCH", body }), msg); reload(); };
+  const all = data || [];
+  const active = all.filter((m) => m.is_active);
+  const twoFa = active.filter((m) => m.user.totp_enabled).length;
+  const deptCount = new Set(active.map((m) => m.department?.id).filter(Boolean)).size;
+  const recent = active.filter((m) => m.user.last_login_at && Date.now() - new Date(m.user.last_login_at.endsWith?.("Z") ? m.user.last_login_at : m.user.last_login_at + "Z") < 7 * 864e5).length;
+  const tiles = [
+    { label: "People", value: active.length, hint: `${all.length - active.length} deactivated`, icon: "users", tone: "brand" },
+    { label: "Active this week", value: recent, hint: "Signed in in the last 7 days", icon: "clock", tone: "ok" },
+    { label: "Departments", value: deptCount, hint: "With at least one person", icon: "layers", tone: "brand" },
+    !manage ? { label: "Roles", value: new Set(active.map((m) => m.role)).size, hint: "Different jobs in the team", icon: "briefcase", tone: "brand" } :
+    { label: "Two-step sign-in", value: active.length ? Math.round((twoFa / active.length) * 100) : 0, suffix: "%", hint: `${twoFa} of ${active.length} protected`, icon: "shield", tone: twoFa === active.length ? "ok" : "warn" },
+  ];
   return (
     <>
-      <div className="filters">
-        <input className="input" placeholder="Search people…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select className="select" value={role} onChange={(e) => setRole(e.target.value)}><option value="">All roles</option>{(roles.data || []).map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}</select>
+      <div className="stat-tiles" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>
+        {tiles.map((t, i) => (
+          <div key={t.label} data-tilt="7" className={`stat-tile flip-in t-${t.tone}`} style={{ "--i": i }}>
+            <span className="st-top z1"><span className="st-label">{t.label}</span><span className="st-ico"><Icon name={t.icon} size={16} /></span></span>
+            <span className="st-value z2">{data ? <><CountUp value={t.value} />{t.suffix}</> : "–"}</span>
+            <span className="st-hint z1">{t.hint}</span>
+          </div>
+        ))}
+      </div>
+      <div className="toolbar">
+        <div className="input-icon"><Icon name="search" size={15} /><input className="input" placeholder="Search people…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <select className="select" value={role} onChange={(e) => setRole(e.target.value)} aria-label="Role"><option value="">All roles</option>{(roles.data || []).map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}</select>
         {manage && <label className="check small"><input type="checkbox" checked={inactive} onChange={(e) => setInactive(e.target.checked)} />Show deactivated</label>}
         <div className="grow" />
+        <LayoutToggle value={layout} onChange={setLayout} />
         {manage && <button className="btn primary" onClick={() => setInviting(true)}><Icon name="plus" />Invite people</button>}
       </div>
+      {layout === "cards" && (
+        loading && !data ? <Card><Loading /></Card> : !all.length ? <Card><Empty title="No members found" /></Card> : (
+          <div className="member-grid">
+            {all.map((m, i) => (
+              <div key={m.membership_id} data-tilt="8" className={`mcard flip-in ${m.is_active ? "" : "inactive"}`} style={{ "--i": Math.min(i, 12) }}>
+                <div className="mc-band" />
+                <div className="mc-avatar z2"><Avatar user={m.user} /></div>
+                <div className="mc-name z1" title={m.user.email}>{m.user.full_name}</div>
+                <div className="mc-role z1">{m.role_label}</div>
+                <div className="mc-tags z1">
+                  {m.department && <span className="chip-tag brand">{m.department.name}</span>}
+                  {manage && (m.user.totp_enabled ? <span className="chip-tag ok"><Icon name="shield" size={11} />2FA</span> : <span className="chip-tag">No 2FA</span>)}
+                  {!m.is_active && <span className="chip-tag">Deactivated</span>}
+                </div>
+                {manage && <div className="mc-meta z1"><Icon name="clock" size={12} />{m.user.last_login_at ? `Signed in ${relTime(m.user.last_login_at)}` : "Never signed in"}</div>}
+                <div className="mc-actions z1">
+                  {can("users.view") && <button className="btn sm" onClick={() => nav(`/c/${cid}/messages?with=${m.user.id}`)}><Icon name="chat" size={14} />Message</button>}
+                  {can("performance.view_all") && <button className="btn sm" onClick={() => nav(`/c/${cid}/performance/${m.user.id}`)}><Icon name="chart" size={14} />Performance</button>}
+                  {manage && (
+                    <MoreMenu label={`More for ${m.user.full_name}`}>
+                      <button role="menuitem" onClick={() => setEditing(m)}><Icon name="edit" size={15} />Change role or department</button>
+                      <button role="menuitem" className={m.is_active ? "danger" : ""} onClick={() => update(m, { is_active: !m.is_active }, m.is_active ? "Member deactivated" : "Member reactivated")}><Icon name={m.is_active ? "ban" : "refresh"} size={15} />{m.is_active ? "Deactivate" : "Reactivate"}</button>
+                    </MoreMenu>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      )}
+      {layout === "table" && (
       <Card flush>
         {loading ? <Loading /> : !data.length ? <Empty title="No members found" /> : (
           <div className="table-wrap"><table className="data">
@@ -65,8 +122,26 @@ function Members({ cid, can }) {
           </table></div>
         )}
       </Card>
+      )}
+      {editing && <MemberModal member={editing} roles={roles.data || []} depts={depts.data || []} onClose={() => setEditing(null)}
+        onSave={async (body) => { await update(editing, body, "Member updated"); setEditing(null); }} />}
       {inviting && <InviteModal cid={cid} roles={roles.data || []} depts={depts.data || []} onClose={() => setInviting(false)} />}
     </>
+  );
+}
+
+function MemberModal({ member, roles, depts, onClose, onSave }) {
+  const [role, setRole] = useState(member.role);
+  const [dept, setDept] = useState(member.department?.id || "");
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal title={member.user.full_name} icon="edit" sub={member.user.email} onClose={onClose}
+      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={async () => { setBusy(true); try { await onSave({ role, department_id: dept ? +dept : null }); } finally { setBusy(false); } }}><Icon name="check" />Save</button></>}>
+      <div className="form-grid">
+        <Field label="Role"><select className="select" value={role} onChange={(e) => setRole(e.target.value)}>{roles.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}</select></Field>
+        <Field label="Department"><select className="select" value={dept} onChange={(e) => setDept(e.target.value)}><option value="">None</option>{depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
+      </div>
+    </Modal>
   );
 }
 
@@ -118,24 +193,43 @@ function Invites({ cid }) {
 function Departments({ cid, can }) {
   const { data, loading, reload } = useAsync(() => api(`/companies/${cid}/departments`), [cid]);
   const [f, setF] = useState({ name: "", description: "" });
+  const [deleting, setDeleting] = useState(null);
   const [run, busy] = useAction();
   return (
-    <div className="grid g-main">
-      <Card flush>
-        {loading ? <Loading /> : (
-          <table className="data"><thead><tr><th>Department</th><th className="num">Members</th>{can("departments.manage") && <th />}</tr></thead>
-            <tbody>{data.map((d) => (
-              <tr key={d.id}><td><div className="cell-title">{d.name}</div><div className="cell-sub">{d.description}</div></td><td className="num">{d.member_count}</td>
-                {can("departments.manage") && <td style={{ textAlign: "right" }}><button className="btn sm ghost danger" onClick={async () => { if (!confirm(`Delete ${d.name}? Members and jobs keep existing but lose this department.`)) return; await run(() => api(`/companies/${cid}/departments/${d.id}`, { method: "DELETE" }), "Department deleted"); reload(); }}>Delete</button></td>}</tr>
-            ))}</tbody></table>
-        )}
-      </Card>
+    <div className="grid g-main" style={{ alignItems: "start" }}>
+      <div>
+      {loading ? <Card><Loading /></Card> : !data.length ? <Card><Empty title="No departments yet">Add one to group people and see performance by team.</Empty></Card> : (
+        <div className="dept-grid">
+          {data.map((d, i) => (
+            <div key={d.id} data-tilt="8" className="dcard flip-in" style={{ "--i": i }}>
+              <div className="d-top z1">
+                <span className="d-ico z2"><Icon name="layers" size={18} /></span>
+                {can("departments.manage") && (
+                  <MoreMenu label={`More for ${d.name}`}>
+                    <button role="menuitem" className="danger" onClick={() => setDeleting(d)}><Icon name="trash" size={15} />Delete department</button>
+                  </MoreMenu>
+                )}
+              </div>
+              <b className="z1">{d.name}</b>
+              <p className="z1">{d.description || "No description"}</p>
+              <div className="d-count z2"><CountUp value={d.member_count} /><small>{d.member_count === 1 ? "person" : "people"}</small></div>
+            </div>
+          ))}
+        </div>
+      )}
+      {deleting && (
+        <Modal title={`Delete ${deleting.name}?`} icon="trash" className="modal-danger" onClose={() => setDeleting(null)}
+          footer={<><button className="btn" autoFocus onClick={() => setDeleting(null)}>Keep it</button><button className="btn danger solid" onClick={async () => { await run(() => api(`/companies/${cid}/departments/${deleting.id}`, { method: "DELETE" }), "Department deleted"); setDeleting(null); reload(); }}><Icon name="trash" />Delete</button></>}>
+          <p style={{ margin: 0 }}>Members and jobs stay, but they won't belong to this department any more.</p>
+        </Modal>
+      )}
+      </div>
       {can("departments.manage") && (
-        <Card title="Add department">
+        <Card title="Add department" sub="Group people by team">
           <form className="stack" onSubmit={async (e) => { e.preventDefault(); await run(() => api(`/companies/${cid}/departments`, { method: "POST", body: f }), "Department added"); setF({ name: "", description: "" }); reload(); }}>
             <Field label="Name"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required minLength={2} /></Field>
             <Field label="Description"><input className="input" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
-            <button className="btn primary" disabled={busy}>Add</button>
+            <button className="btn primary" disabled={busy}><Icon name="plus" />Add department</button>
           </form>
         </Card>
       )}

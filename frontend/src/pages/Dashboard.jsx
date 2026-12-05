@@ -6,7 +6,7 @@ import { useSession, useWorkspace } from "../session";
 import { seasonalGreeting } from "../season";
 import WorkerHome from "./WorkerHome";
 import {
-  Avatar, Card, CountUp, Empty, Icon, JOB_STATUS, Loading, PageHead, Priority, StatusPill, SUB_STATUS, fmtDate, fmtDateTime, pct, relTime, titleCase, toDate, useAction, useAsync,
+  Avatar, AvatarStack, JOB_TYPE_ICON, Card, CountUp, Empty, Icon, JOB_STATUS, Loading, PageHead, Priority, StatusPill, SUB_STATUS, fmtDate, fmtDateTime, pct, relTime, titleCase, toDate, useAction, useAsync,
 } from "../ui";
 
 export default function Dashboard() {
@@ -48,10 +48,10 @@ export function JobTable({ jobs, empty = "No jobs", showAssignees = false }) {
         <tbody>
           {jobs.map((j) => (
             <tr key={j.id} className="click" onClick={() => nav(`/c/${cid}/jobs/${j.id}`)}>
-              <td><div className="cell-title">{j.title}</div><div className="cell-sub"><span className="mono">{j.reference}</span>{j.project && <> · {j.project.name}</>}{j.client && <> · {j.client.name}</>}</div></td>
+              <td><div className="jt-title"><span className="jt-type"><Icon name={JOB_TYPE_ICON[j.job_type] || "layers"} size={14} /></span><div><div className="cell-title">{j.title}</div><div className="cell-sub"><span className="mono">{j.reference}</span>{j.project && <> · {j.project.name}</>}{j.client && <> · {j.client.name}</>}</div></div></div></td>
               <td><StatusPill status={j.status} /></td>
               <td><Priority value={j.priority} /></td>
-              {showAssignees && <td className="hide-sm">{j.assignees.map((a) => a.full_name).join(", ") || <span className="faint">Unassigned</span>}</td>}
+              {showAssignees && <td className="hide-sm">{j.assignees.length ? <span className="row" style={{ gap: 8 }}><AvatarStack users={j.assignees} max={3} />{j.assignees.length === 1 && <span className="small">{j.assignees[0].full_name}</span>}</span> : <span className="faint">Unassigned</span>}</td>}
               <td><DeadlineCell job={j} /></td>
             </tr>
           ))}

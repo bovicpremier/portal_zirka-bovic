@@ -2,47 +2,107 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useWorkspace } from "../session";
-import { Avatar, AvatarStack, Card, Field, Icon, JOB_STATUS, JOB_TYPES, Loading, Modal, PageHead, Tabs, useAction, useAsync } from "../ui";
+import {
+  Avatar, AvatarStack, Card, CountUp, DueChip, Empty, Field, Icon, JOB_STATUS, JOB_TYPES, JOB_TYPE_ICON, LayoutToggle, Loading, Modal, PageHead, Priority, StatusPill,
+  jobTone, useAction, useAsync, usePref,
+} from "../ui";
 import { JobTable } from "./Dashboard";
 
+const ACTIVE = ["new", "assigned", "acknowledged", "in_progress", "revision_required", "overdue"];
 const VIEWS = {
-  active: ["new", "assigned", "acknowledged", "in_progress", "revision_required", "overdue"],
-  review: ["under_review"],
-  done: ["approved", "completed"],
-  all: [],
+  active: { label: "Active", statuses: ACTIVE, icon: "briefcase", tone: "" },
+  review: { label: "Under review", statuses: ["under_review"], icon: "eye", tone: "warn" },
+  overdue: { label: "Overdue", statuses: ["overdue"], icon: "alert", tone: "bad" },
+  done: { label: "Done", statuses: ["approved", "completed"], icon: "checks", tone: "ok" },
+  all: { label: "All jobs", statuses: [], icon: "layers", tone: "muted" },
 };
+const HINT = { active: "In progress or waiting to start", review: "Waiting for a decision", overdue: "Past their deadline", done: "Approved or completed", all: "Including cancelled" };
+const NO_FILTERS = { priority: "", job_type: "", assignee_id: "", project_id: "" };
 
 export default function Jobs() {
-  const { cid, can } = useWorkspace();
+  const { cid, can, tick } = useWorkspace();
   const [sp, setSp] = useSearchParams();
   const nav = useNavigate();
   const [view, setView] = useState("active");
-  const [f, setF] = useState({ q: sp.get("q") || "", priority: "", job_type: "", assignee_id: "", project_id: "", sort: "deadline" });
+  const [layout, setLayout] = usePref("jobs.layout", "cards");
+  const [f, setF] = useState({ q: sp.get("q") || "", ...NO_FILTERS, sort: "deadline" });
   const [creating, setCreating] = useState(sp.get("new") === "1");
   useEffect(() => { setF((x) => ({ ...x, q: sp.get("q") || "" })); }, [sp]);
   const lookups = useAsync(() => (can("users.view") ? Promise.all([api(`/companies/${cid}/members`), api(`/companies/${cid}/projects`)]) : Promise.resolve([[], []])), [cid]);
-  const { data, loading, reload } = useAsync(() => api(`/companies/${cid}/jobs`, { params: { ...f, status: VIEWS[view], limit: 200 } }), [cid, view, JSON.stringify(f)]);
+  const { data, loading, reload } = useAsync(() => api(`/companies/${cid}/jobs`, { params: { ...f, status: VIEWS[view].statuses, limit: 200 } }), [cid, view, JSON.stringify(f)]);
+  const counts = useAsync(() => api(`/companies/${cid}/jobs`, { params: { limit: 500 } }), [cid, tick]);
   const [members, projects] = lookups.data || [[], []];
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const filtered = Object.keys(NO_FILTERS).some((k) => f[k]) || f.q;
+  const tally = useMemo(() => {
+    const items = counts.data?.items || [];
+    const n = (st) => (st.length ? items.filter((j) => st.includes(j.status)).length : items.length);
+    return Object.fromEntries(Object.entries(VIEWS).map(([k, v]) => [k, n(v.statuses)]));
+  }, [counts.data]);
 
   return (
     <>
-      <PageHead title={can("jobs.view_all") ? "Jobs" : "My jobs"} sub={can("jobs.view_all") ? "Every assignment in this workspace." : "Assignments you're working on."}>
+      <PageHead eyebrow="Work" title={can("jobs.view_all") ? "Jobs" : "My jobs"} sub={can("jobs.view_all") ? "Every assignment in this workspace." : "Assignments you're working on."}>
         {can("jobs.create") && <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" />New job</button>}
       </PageHead>
-      <Tabs value={view} onChange={setView} tabs={[{ value: "active", label: "Active" }, { value: "review", label: "Under review" }, { value: "done", label: "Done" }, { value: "all", label: "All" }]} />
-      <div className="filters">
-        <input className="input" placeholder="Search title, reference…" value={f.q} onChange={(e) => { setF({ ...f, q: e.target.value }); setSp(e.target.value ? { q: e.target.value } : {}); }} style={{ minWidth: 220 }} />
+
+      <div className="stat-tiles" role="tablist" aria-label="Job views">
+        {Object.entries(VIEWS).map(([k, v], i) => (
+          <button key={k} role="tab" aria-selected={view === k} data-tilt="7" className={`stat-tile flip-in t-${v.tone || "brand"} ${view === k ? "on" : ""}`} style={{ "--i": i }} onClick={() => setView(k)}>
+            <span className="st-top z1"><span className="st-label">{v.label}</span><span className="st-ico"><Icon name={v.icon} size={16} /></span></span>
+            <span className={`st-value z2 ${k === "overdue" && tally[k] ? "hot" : ""}`}>{counts.data ? <CountUp value={tally[k]} /> : "–"}</span>
+            <span className="st-hint z1">{HINT[k]}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="toolbar">
+        <div className="input-icon"><Icon name="search" size={15} />
+          <input className="input" placeholder="Search title or reference…" value={f.q} onChange={(e) => { setF({ ...f, q: e.target.value }); setSp(e.target.value ? { q: e.target.value } : {}); }} />
+        </div>
         <select className="select" value={f.priority} onChange={set("priority")} aria-label="Priority"><option value="">Any priority</option>{["urgent", "high", "medium", "low"].map((p) => <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)}</option>)}</select>
         <select className="select" value={f.job_type} onChange={set("job_type")} aria-label="Type"><option value="">Any type</option>{Object.entries(JOB_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         {can("users.view") && <select className="select" value={f.assignee_id} onChange={set("assignee_id")} aria-label="Assignee"><option value="">Anyone</option>{members.map((m) => <option key={m.user.id} value={m.user.id}>{m.user.full_name}</option>)}</select>}
-        {can("users.view") && <select className="select" value={f.project_id} onChange={set("project_id")} aria-label="Project"><option value="">Any project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
+        {can("users.view") && projects.length > 0 && <select className="select" value={f.project_id} onChange={set("project_id")} aria-label="Project"><option value="">Any project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
         <select className="select" value={f.sort} onChange={set("sort")} aria-label="Sort"><option value="deadline">Sort: deadline</option><option value="newest">Sort: newest</option><option value="updated">Sort: recently updated</option><option value="priority">Sort: priority</option></select>
-        {data && <span className="small faint">{data.total} job{data.total === 1 ? "" : "s"}</span>}
+        {filtered && <button className="link-btn" onClick={() => { setF({ ...f, q: "", ...NO_FILTERS }); setSp({}); }}>Clear filters</button>}
+        <div className="grow" />
+        {data && <span className="count-note">{data.total} job{data.total === 1 ? "" : "s"}</span>}
+        <LayoutToggle value={layout} onChange={setLayout} />
       </div>
-      <Card flush>{loading || !data ? <Loading /> : <JobTable jobs={data.items} showAssignees={can("jobs.view_all")} empty="No jobs match these filters" />}</Card>
-      {creating && <JobForm onClose={() => { setCreating(false); setSp({}); }} onSaved={(j) => { setCreating(false); reload(); nav(`/c/${cid}/jobs/${j.id}`); }} />}
+
+      {loading || !data ? <Card><Loading /></Card>
+        : !data.items.length ? <Card><Empty title={filtered ? "No jobs match these filters" : `No ${VIEWS[view].label.toLowerCase()} jobs`}>{filtered ? "Try clearing a filter or searching for something else." : view === "active" && can("jobs.create") ? "Create a job to get your team started." : null}</Empty></Card>
+        : layout === "cards" ? <JobCards key={view} jobs={data.items} onOpen={(j) => nav(`/c/${cid}/jobs/${j.id}`)} />
+        : <Card flush className="swing-in" key={view}><JobTable jobs={data.items} showAssignees={can("jobs.view_all")} /></Card>}
+      {creating && <JobForm onClose={() => { setCreating(false); setSp({}); }} onSaved={(j) => { setCreating(false); reload(); counts.reload(); nav(`/c/${cid}/jobs/${j.id}`); }} />}
     </>
+  );
+}
+
+const DONE = ["approved", "completed", "cancelled"];
+export function JobCards({ jobs, onOpen }) {
+  return (
+    <div className="job-grid">
+      {jobs.map((j, i) => (
+        <div key={j.id} role="link" tabIndex={0} data-tilt="6" className={`jcard flip-in t-${jobTone(j.status) || "brand"}`} style={{ "--i": Math.min(i, 12) }}
+          onClick={() => onOpen(j)} onKeyDown={(e) => e.key === "Enter" && onOpen(j)}>
+          <span className="jc-strip" />
+          <div className="jc-top z1">
+            <span className="jc-type"><Icon name={JOB_TYPE_ICON[j.job_type] || "layers"} size={16} /></span>
+            <span className="jc-ref grow">{j.reference}</span>
+            <StatusPill status={j.status} />
+          </div>
+          <div className="jc-title z2">{j.title}</div>
+          <div className="jc-sub z1">{[j.project?.name, j.client?.name].filter(Boolean).join(" · ") || "No project"}</div>
+          <div className="z1"><Priority value={j.priority} /></div>
+          <div className="jc-foot z1">
+            {j.assignees.length ? <AvatarStack users={j.assignees} max={4} /> : <span className="faint">Unassigned</span>}
+            {DONE.includes(j.status) ? <span className="faint">{j.status === "cancelled" ? "Cancelled" : "Done"}</span> : <DueChip deadline={j.deadline} />}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 

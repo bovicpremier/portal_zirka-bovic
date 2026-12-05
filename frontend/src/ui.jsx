@@ -506,3 +506,47 @@ export function useAction() {
   }, [toast]);
   return [run, busy];
 }
+
+/** Small "⋯" button that opens a menu of less common actions. */
+export function MoreMenu({ label, children }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef();
+  useEffect(() => {
+    if (!open) return;
+    const off = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const esc = (e) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", off);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", off); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <div className="more-menu" ref={ref}>
+      <button className={`btn icon-only ${open ? "on" : ""}`} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor" /><circle cx="12" cy="12" r="1.8" fill="currentColor" /><circle cx="19" cy="12" r="1.8" fill="currentColor" /></svg>
+      </button>
+      {open && <div className="menu-pop" role="menu" onClick={() => setOpen(false)}>{children}</div>}
+    </div>
+  );
+}
+
+export const JOB_TYPE_ICON = { general: "layers", video: "play", social_media: "megaphone", web_development: "globe", administrative: "file" };
+/** Colour family for a job status: bad | warn | ok | muted | "" (brand). */
+export const jobTone = (s) => ({ overdue: "bad", revision_required: "warn", under_review: "warn", approved: "ok", completed: "ok", cancelled: "muted" }[s] || "");
+
+/** Two-button switch between a card grid and a table. */
+export function LayoutToggle({ value, onChange }) {
+  const grid = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.5" /></svg>;
+  const list = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" /></svg>;
+  return (
+    <div className="layout-toggle" role="group" aria-label="Layout">
+      <button className={value === "cards" ? "on" : ""} aria-pressed={value === "cards"} title="Cards" onClick={() => onChange("cards")}>{grid}</button>
+      <button className={value === "table" ? "on" : ""} aria-pressed={value === "table"} title="Table" onClick={() => onChange("table")}>{list}</button>
+    </div>
+  );
+}
+/** A remembered choice (per browser), e.g. card or table layout. */
+export function usePref(key, initial) {
+  const [v, setV] = useState(() => { try { return localStorage.getItem(key) ?? initial; } catch { return initial; } });
+  const set = useCallback((x) => { setV(x); try { localStorage.setItem(key, x); } catch { /* private mode */ } }, [key]);
+  return [v, set];
+}

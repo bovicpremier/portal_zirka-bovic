@@ -6,7 +6,10 @@ import { SessionProvider } from "./session";
 import { Celebration, ToastProvider } from "./ui";
 import { ConnectionBanner, TopProgress } from "./net";
 import { Seasonal } from "./season";
+import { installTilt } from "./motion3d";
 import "./styles.css";
+
+installTilt();
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
