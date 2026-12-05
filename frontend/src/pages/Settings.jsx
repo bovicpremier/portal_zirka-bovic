@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
-import { api, tokenStore } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { api, tokenStore, upload } from "../api";
 import { useSession, useWorkspace } from "../session";
-import { Card, Field, Icon, Loading, Modal, PageHead, PasswordInput, Tabs, useAction, useAsync } from "../ui";
+import { Avatar, Card, Field, Icon, Loading, Modal, PageHead, PasswordInput, Tabs, useAction, useAsync } from "../ui";
 import { WsMark } from "./Shell";
 import { AgreementSettings } from "./Agreement";
 
@@ -31,6 +31,7 @@ function Profile() {
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   return (
     <Card title="Your profile" style={{ maxWidth: 720 }}>
+      <ProfilePhoto />
       <div className="form-grid">
         <Field label="Full name"><input className="input" value={f.full_name} onChange={set("full_name")} /></Field>
         <Field label="Email" help="Contact an administrator to change your email."><input className="input" value={user.email} disabled /></Field>
@@ -41,6 +42,67 @@ function Profile() {
       </div>
       <div className="row" style={{ marginTop: 16 }}><button className="btn primary" disabled={busy} onClick={async () => { await run(() => api("/auth/me", { method: "PATCH", body: f }), "Profile saved"); refresh(); }}>Save profile</button></div>
     </Card>
+  );
+}
+
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic"];
+
+function ProfilePhoto() {
+  const { user, refresh } = useSession();
+  const [run, busy] = useAction();
+  const [preview, setPreview] = useState(null);
+  const [progress, setProgress] = useState(null);
+  const [drag, setDrag] = useState(false);
+  const input = useRef();
+  useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
+
+  const pick = async (file) => {
+    if (!file) return;
+    if (file.type && !PHOTO_TYPES.includes(file.type)) return run(() => Promise.reject(new Error("Please choose a JPG, PNG or WebP photo")));
+    if (file.size > 8 * 1024 * 1024) return run(() => Promise.reject(new Error("Photo is too large (max 8 MB)")));
+    setPreview(URL.createObjectURL(file));
+    setProgress(0);
+    const form = new FormData();
+    form.append("file", file);
+    try {
+      await run(() => upload("/auth/me/avatar", form, setProgress), "Profile photo updated");
+      await refresh();
+    } catch { /* toast already shown */ } finally {
+      setPreview(null);
+      setProgress(null);
+      if (input.current) input.current.value = "";
+    }
+  };
+  const remove = async () => {
+    await run(() => api("/auth/me/avatar", { method: "DELETE" }), "Profile photo removed").catch(() => {});
+    refresh();
+  };
+  const uploading = progress != null;
+  return (
+    <div className={`photo-picker ${drag ? "drag" : ""}`}
+      onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+      onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files?.[0]); }}>
+      <button type="button" className="photo-circle" onClick={() => input.current?.click()} disabled={uploading} aria-label="Change profile photo">
+        <Avatar user={user} size="xl" src={preview || undefined} />
+        <span className="photo-overlay"><Icon name="camera" size={22} /></span>
+        {uploading && (
+          <svg className="photo-progress" viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="47" style={{ strokeDashoffset: 295 - (295 * progress) / 100 }} />
+          </svg>
+        )}
+      </button>
+      <div className="grow">
+        <div style={{ fontWeight: 650 }}>Profile photo</div>
+        <div className="small muted" style={{ marginBottom: 10 }}>
+          {uploading ? `Uploading… ${progress}%` : "Shown to your team on jobs, messages and reviews. JPG, PNG or WebP, up to 8 MB. Drag a photo here or choose one."}
+        </div>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button type="button" className="btn sm primary" disabled={uploading || busy} onClick={() => input.current?.click()}><Icon name="camera" />{user.avatar_url ? "Change photo" : "Upload photo"}</button>
+          {user.avatar_url && !uploading && <button type="button" className="btn sm ghost danger" disabled={busy} onClick={remove}><Icon name="trash" />Remove</button>}
+        </div>
+      </div>
+      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic" hidden onChange={(e) => pick(e.target.files?.[0])} />
+    </div>
   );
 }
 

@@ -43,6 +43,8 @@ const P = {
   ban: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6l12.8 12.8",
   wifi: "M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a15 15 0 0 1 20 0M12 20h.01",
   wifiOff: "M2 2l20 20M8.5 16a5 5 0 0 1 7 0M5 12.5a10 10 0 0 1 5.2-2.7M16.7 10.8A10 10 0 0 1 19 12.5M2 9a15 15 0 0 1 4.3-2.8M10.7 5.1A15 15 0 0 1 22 9M12 20h.01",
+  camera: "M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+  trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
   refresh: "M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5",
   eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   eyeOff: "M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.9 3.8M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18",
@@ -134,10 +136,19 @@ export const JOB_TYPES = {
 
 // ------------------------------------------------------------------ avatar
 const AV = ["#3B5B8C", "#7A4E8E", "#2E7D6B", "#A15C2F", "#4E6E2E", "#8E3B4E", "#355E7A", "#6A5A2E"];
-export function Avatar({ user, size }) {
+export function Avatar({ user, size, src }) {
+  const photo = src ?? user?.avatar_url;
+  const [broken, setBroken] = useState(null);
   if (!user) return null;
   const initials = (user.full_name || user.email || "?").split(/\s+/).map((s) => s[0]).slice(0, 2).join("").toUpperCase();
   const bg = AV[(user.id || initials.charCodeAt(0)) % AV.length];
+  if (photo && broken !== photo) {
+    return (
+      <span className={`avatar has-photo ${size || ""}`} style={{ background: bg }} title={user.full_name}>
+        <img src={photo} alt="" loading="lazy" draggable="false" onError={() => setBroken(photo)} />
+      </span>
+    );
+  }
   return <span className={`avatar ${size || ""}`} style={{ background: bg }} title={user.full_name}>{initials}</span>;
 }
 export function AvatarStack({ users = [], max = 4 }) {

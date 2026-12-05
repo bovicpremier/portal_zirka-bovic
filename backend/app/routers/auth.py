@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -32,7 +32,7 @@ from ..security import (
     verify_password,
     verify_totp,
 )
-from ..services import agreement, audit, protection
+from ..services import agreement, audit, avatar, protection
 from ..services.notify import enqueue_email
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -139,6 +139,27 @@ def login_2fa(body: TwoFactorIn, request: Request, db: Session = Depends(get_db)
 
 @router.get("/me")
 def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return session_payload(db, user)
+
+
+@router.post("/me/avatar")
+def upload_avatar(file: UploadFile = File(...), user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    data = avatar.process(file)
+    old = user.avatar_key
+    user.avatar_key = avatar.save(data)
+    audit.record(db, "user.avatar_updated", actor_id=user.id, entity_type="user", entity_id=user.id)
+    db.commit()
+    avatar.delete(old)
+    return session_payload(db, user)
+
+
+@router.delete("/me/avatar")
+def remove_avatar(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    old = user.avatar_key
+    user.avatar_key = None
+    audit.record(db, "user.avatar_removed", actor_id=user.id, entity_type="user", entity_id=user.id)
+    db.commit()
+    avatar.delete(old)
     return session_payload(db, user)
 
 

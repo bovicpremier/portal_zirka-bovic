@@ -124,6 +124,8 @@ class User(Base):
     job_title: Mapped[str | None] = mapped_column(String(150))
     phone: Mapped[str | None] = mapped_column(String(50))
     bio: Mapped[str | None] = mapped_column(Text)
+    # Profile photo: storage key of a server re-encoded square JPEG (random name, so the URL is unguessable).
+    avatar_key: Mapped[str | None] = mapped_column(String(255), index=True)
     timezone: Mapped[str] = mapped_column(String(64), default="UTC")
     totp_secret: Mapped[str | None] = mapped_column(String(64))
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)

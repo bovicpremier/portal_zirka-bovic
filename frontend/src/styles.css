@@ -781,3 +781,21 @@ table.data tbody tr:nth-child(n+8), .list > li:nth-child(n+8) { animation-delay:
   .hero::before, .confetti, .btn.primary::after { display: none; }
   .celebrate-check circle, .celebrate-check path { stroke-dashoffset: 0; }
 }
+
+/* ---- profile photos ---- */
+.avatar.has-photo { overflow: hidden; padding: 0; }
+.avatar.has-photo img { width: 100%; height: 100%; object-fit: cover; display: block; animation: fade .3s ease; }
+.avatar.xl { width: 88px; height: 88px; font-size: 30px; }
+.photo-picker { display: flex; align-items: center; gap: 18px; padding: 14px; margin-bottom: 18px; border-radius: 14px;
+  border: 1px dashed var(--line-strong); background: var(--surface-2); transition: border-color .2s, background-color .2s; }
+.photo-picker.drag { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 6%, var(--surface)); }
+.photo-circle { position: relative; border: 0; padding: 0; background: none; border-radius: 50%; cursor: pointer; flex: none;
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px color-mix(in srgb, var(--brand) 30%, transparent); transition: transform .2s; }
+.photo-circle:hover { transform: scale(1.03); }
+.photo-circle:disabled { cursor: progress; }
+.photo-overlay { position: absolute; inset: 0; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  background: rgba(0,0,0,.45); opacity: 0; transition: opacity .2s; }
+.photo-circle:hover .photo-overlay, .photo-circle:focus-visible .photo-overlay { opacity: 1; }
+.photo-progress { position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); transform: rotate(-90deg); }
+.photo-progress circle { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 295; transition: stroke-dashoffset .2s; }
+@media (max-width: 560px) { .photo-picker { flex-direction: column; text-align: center; } .photo-picker .row { justify-content: center; } }

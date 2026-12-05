@@ -7,6 +7,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{(_tmp / 'test.db').as_posix()}"
 os.environ["STORAGE_LOCAL_PATH"] = str(_tmp / "uploads")
 os.environ["ENVIRONMENT"] = "test"
 os.environ["BCRYPT_ROUNDS"] = "4"
+os.environ["SMTP_HOST"] = ""  # tests never send real email, whatever .env says
 os.environ["SECRET_KEY"] = "test-secret-key-that-is-long-enough-for-hs256-signing"
 
 import pytest  # noqa: E402
