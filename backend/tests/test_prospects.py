@@ -103,3 +103,11 @@ def test_claude_helper_find_import_and_draft(client, world, auth, monkeypatch):
     monkeypatch.setattr(ai, "draft_outreach", failing)
     r = client.post(f"{base}/{new['id']}/draft", headers=smm, json={"channel": "call"})
     assert r.status_code == 424 and "busy" in r.json()["detail"]
+
+
+def test_adding_straight_into_a_later_stage_counts_for_targets(client, world, auth):
+    zid = world["companies"]["zirka"].id
+    mgr = auth("z_manager")
+    client.post(f"/api/companies/{zid}/prospects", headers=mgr, json={"name": "Signed Already LLC", "stage": "won"})
+    g = client.post(f"/api/companies/{zid}/growth/goals", headers=mgr, json={"title": "New clients", "metric": "clients", "target": 3, "period": "month"}).json()
+    assert g["value"] == 1

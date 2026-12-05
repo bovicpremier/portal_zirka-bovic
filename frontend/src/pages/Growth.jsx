@@ -124,6 +124,7 @@ function Today() {
   const streak = data.streak + (tasks?.length && doneCount === tasks.length && !data.tasks.every((t) => t.done) ? 1 : 0);
   const units = (tasks || []).reduce((a, t) => a + Math.min(t.log.count, t.quantity), 0);
   const need = (tasks || []).reduce((a, t) => a + t.quantity, 0);
+  const fu = data.follow_ups?.length || 0;
   const update = (id, patch) => setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, ...patch, log: { ...t.log, ...(patch.log || {}) } } : t)));
 
   return (
@@ -134,8 +135,8 @@ function Today() {
         </Ring>
         <div className="grow z1">
           <div className="eyebrow">{new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</div>
-          <h2>{!tasks?.length ? "Nothing due today" : doneCount === tasks.length ? "You're done for today" : `${tasks.length - doneCount} task${tasks.length - doneCount === 1 ? "" : "s"} to go`}</h2>
-          <p>{need ? `${units} of ${need} actions done today.` : data.has_any ? "No daily tasks are scheduled for today. Enjoy the break." : "Your manager hasn't given you daily tasks yet."}</p>
+          <h2>{!tasks?.length ? (fu ? `${fu} prospect${fu === 1 ? "" : "s"} to follow up` : "Nothing due today") : doneCount === tasks.length ? "You're done for today" : `${tasks.length - doneCount} task${tasks.length - doneCount === 1 ? "" : "s"} to go`}</h2>
+          <p>{need ? `${units} of ${need} actions done today.${fu ? ` Plus ${fu} prospect follow-up${fu === 1 ? "" : "s"}.` : ""}` : fu ? "No daily tasks today, but these prospects are waiting to hear from you." : data.has_any ? "No daily tasks are scheduled for today. Enjoy the break." : "Your manager hasn't given you daily tasks yet."}</p>
           <DayStrip days={data.days} />
         </div>
         <div className={`streak z2 ${streak ? "on" : ""}`} title="Days in a row with every task done">

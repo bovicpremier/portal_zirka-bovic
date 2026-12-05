@@ -101,7 +101,7 @@ export default function Prospects() {
       <PageHead eyebrow="Sales" title="Prospects" sub={`Local businesses in ${s?.market || "your area"} with no website or social media yet: find them, reach out, follow up, win them.`} />
 
       {s && (
-        <div className="stat-tiles" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
+        <div className="stat-tiles p-tiles">
           {tiles.map((t, i) => {
             const Tag = t.click ? "button" : "div";
             return (

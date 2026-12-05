@@ -246,6 +246,8 @@ def create_prospect(body: ProspectIn, ctx: CompanyContext = Depends(get_company_
     _flags(p)
     ctx.db.add(p)
     ctx.db.flush()
+    if p.stage != "found":  # added straight into a later stage: record it so meeting / client targets count it
+        ctx.db.add(ProspectActivity(company_id=ctx.company_id, prospect_id=p.id, user_id=ctx.user.id, kind="stage", stage=p.stage))
     audit.record_ctx(ctx, "prospect.added", "prospect", p.id, p.name)
     ctx.db.commit()
     ctx.db.refresh(p)
