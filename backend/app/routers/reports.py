@@ -15,9 +15,11 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from ..config import BASE_DIR
 from ..deps import CompanyContext, require_perm
-from ..models import Job, JobAssignment, JobStatus
+from ..models import Department, Job, JobAssignment, JobStatus, Project, User
 from ..services import audit
+from ..services.ops_report import OpsData, STATUS_LABEL, build_pdf, build_xlsx, resolve_logo
 from .company import company_overview
 from .performance import period_bounds, team
 
@@ -85,17 +87,15 @@ def _respond(content: bytes, filename: str, fmt: str) -> StreamingResponse:
     return StreamingResponse(io.BytesIO(content), media_type=media, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
-@router.get("/overview.{fmt}")
-def overview_report(
-    fmt: str, department_id: int | None = None, employee_id: int | None = None, project_id: int | None = None,
-    date_from: date | None = None, date_to: date | None = None, status: JobStatus | None = None,
-    ctx: CompanyContext = Depends(require_perm("reports.export")),
-):
-    if fmt not in ("pdf", "xlsx"):
-        raise HTTPException(404, "Unsupported format")
-    o = company_overview(ctx.db, ctx.company_id, department_id=department_id, employee_id=employee_id, project_id=project_id,
+DIST = (BASE_DIR.parent / "frontend" / "dist").resolve()
+
+
+def gather_ops(db, company, *, department_id=None, employee_id=None, project_id=None, date_from=None, date_to=None, status=None) -> OpsData:
+    """Everything the Operations report shows, for the PDF and the Excel file alike."""
+    o = company_overview(db, company.id, department_id=department_id, employee_id=employee_id, project_id=project_id,
                          date_from=date_from, date_to=date_to, status=status)
-    stmt = select(Job).where(Job.company_id == ctx.company_id).options(selectinload(Job.assignments).selectinload(JobAssignment.user), selectinload(Job.project), selectinload(Job.department))
+    stmt = select(Job).where(Job.company_id == company.id).options(
+        selectinload(Job.assignments).selectinload(JobAssignment.user), selectinload(Job.project), selectinload(Job.department), selectinload(Job.client))
     if department_id:
         stmt = stmt.where(Job.department_id == department_id)
     if project_id:
@@ -108,27 +108,41 @@ def overview_report(
         stmt = stmt.where(Job.created_at >= datetime.combine(date_from, datetime.min.time()))
     if date_to:
         stmt = stmt.where(Job.created_at <= datetime.combine(date_to, datetime.max.time()))
-    jobs = ctx.db.scalars(stmt.order_by(Job.created_at.desc()).limit(5000)).all()
+    jobs = db.scalars(stmt.order_by(Job.created_at.desc()).limit(5000)).all()
 
-    summary = [["Total employees", o["employees"]], ["Active employees", o["active_employees"]], ["Projects", o["projects"]],
-               ["Active jobs", o["active_jobs"]], ["Completed jobs", o["completed_jobs"]], ["Pending approvals", o["pending_approvals"]],
-               ["Overdue", o["overdue"]]]
-    dept = [[d["name"], d["total"], d["active"], d["completed"], d["overdue"], d["completion_rate"]] for d in o["departments"]]
-    job_rows = [[j.reference, j.title, j.status.value, j.priority.value, j.job_type.value, j.project.name if j.project else None,
-                 j.department.name if j.department else None, ", ".join(a.user.full_name for a in j.assignments), j.deadline, j.created_at, j.approved_at] for j in jobs]
-    job_headers = ["Ref", "Title", "Status", "Priority", "Type", "Project", "Department", "Assignees", "Deadline", "Created", "Approved"]
-    sections = [("Summary", ["Metric", "Value"], summary),
-                ("Department performance", ["Department", "Total", "Active", "Completed", "Overdue", "Completion %"], dept),
-                ("Jobs", job_headers, job_rows)]
+    def name(model, id_, attr):
+        if not id_:
+            return None
+        row = db.get(model, id_)
+        return getattr(row, attr) if row is not None and getattr(row, "company_id", company.id) == company.id else f"#{id_}"
+
+    period = ("All time" if not (date_from or date_to) else
+              f"{date_from:%d %b %Y} to {date_to:%d %b %Y}" if date_from and date_to else
+              f"From {date_from:%d %b %Y}" if date_from else f"Up to {date_to:%d %b %Y}")
+    filters = [("Period", period),
+               ("Department", name(Department, department_id, "name") or "All"),
+               ("Person", name(User, employee_id, "full_name") or "Everyone"),
+               ("Project", name(Project, project_id, "name") or "All"),
+               ("Status", STATUS_LABEL.get(status.value, status.value) if status else "Any")]
+    return OpsData(company_name=company.name, company_slug=company.slug, brand=company.primary_color or "#1F3A5F",
+                   accent=company.accent_color or "#E8A33D", logo_path=resolve_logo(company.logo_url, DIST),
+                   overview=o, jobs=list(jobs), filters=filters)
+
+
+@router.get("/overview.{fmt}")
+def overview_report(
+    fmt: str, department_id: int | None = None, employee_id: int | None = None, project_id: int | None = None,
+    date_from: date | None = None, date_to: date | None = None, status: JobStatus | None = None,
+    ctx: CompanyContext = Depends(require_perm("reports.export")),
+):
+    if fmt not in ("pdf", "xlsx"):
+        raise HTTPException(404, "Unsupported format")
+    data = gather_ops(ctx.db, ctx.company, department_id=department_id, employee_id=employee_id, project_id=project_id,
+                      date_from=date_from, date_to=date_to, status=status)
     audit.record_ctx(ctx, "report.exported", "report", None, f"overview.{fmt}")
     ctx.db.commit()
-    stamp = datetime.now().strftime("%Y%m%d")
-    name = f"{ctx.company.slug}-overview-{stamp}.{fmt}"
-    if fmt == "xlsx":
-        return _respond(_xlsx("Overview", sections, ctx.company.primary_color), name, fmt)
-    sub = f"Generated {datetime.now():%d %b %Y %H:%M} · Filters: " + (", ".join(f"{k}={v}" for k, v in {
-        "department": department_id, "employee": employee_id, "project": project_id, "from": date_from, "to": date_to, "status": status.value if status else None}.items() if v) or "none")
-    return _respond(_pdf(f"{ctx.company.name} — Operations report", sub, [s if s[0] != "Jobs" else (s[0], s[1][:9], [r[:9] for r in s[2][:300]]) for s in sections], ctx.company.primary_color), name, fmt)
+    name = f"{ctx.company.slug}-operations-{datetime.now():%Y%m%d}.{fmt}"
+    return _respond(build_pdf(data) if fmt == "pdf" else build_xlsx(data), name, fmt)
 
 
 @router.get("/performance.{fmt}")
