@@ -41,6 +41,15 @@ export function SessionProvider({ children }) {
 
 export const useSession = () => useContext(SessionCtx);
 
+// A message shown once on the sign-in page (ban, idle sign-out).
+const REASON_KEY = "portal.signoutReason";
+export function setSignOutReason(msg) {
+  try { sessionStorage.setItem(REASON_KEY, msg); } catch { /* storage unavailable */ }
+}
+export function takeSignOutReason() {
+  try { const m = sessionStorage.getItem(REASON_KEY); sessionStorage.removeItem(REASON_KEY); return m || ""; } catch { return ""; }
+}
+
 // Current workspace (company) context, provided by the Shell.
 export const WorkspaceCtx = createContext(null);
 export function useWorkspace() {

@@ -107,6 +107,7 @@ class Company(Base):
     accent_color: Mapped[str] = mapped_column(String(9), default="#E8A33D")
     email_from_name: Mapped[str | None] = mapped_column(String(150))
     performance_weights: Mapped[dict | None] = mapped_column(JSON)
+    protection: Mapped[dict | None] = mapped_column(JSON)  # portal protection toggles, see services/protection.py
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
@@ -129,7 +130,15 @@ class User(Base):
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # A ban is set by the super administrator; it blocks sign-in everywhere and revokes sessions.
+    banned_at: Mapped[datetime | None] = mapped_column(DateTime)
+    banned_reason: Mapped[str | None] = mapped_column(String(500))
+    banned_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    @property
+    def is_banned(self) -> bool:
+        return self.banned_at is not None
 
     memberships: Mapped[list[Membership]] = relationship(back_populates="user", cascade="all, delete-orphan")
 

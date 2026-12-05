@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { useSession } from "../session";
+import { takeSignOutReason, useSession } from "../session";
 import { Field } from "../ui";
 
 function Layout({ children }) {
@@ -30,7 +30,7 @@ export function Login() {
   const [form, setForm] = useState({ email: "", password: "", remember: false });
   const [challenge, setChallenge] = useState(null);
   const [code, setCode] = useState("");
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(takeSignOutReason);
   const [busy, setBusy] = useState(false);
   if (user) return <Navigate to={loc.state?.from || "/"} replace />;
 

@@ -127,7 +127,8 @@ function ReviewBox({ sub, onDone }) {
 }
 
 function PreviewModal({ file, onClose }) {
-  const { cid } = useWorkspace();
+  const { cid, protection } = useWorkspace();
+  const locked = !!protection?.block_downloads;
   const [url, setUrl] = useState(null);
   const [err, setErr] = useState("");
   useEffect(() => {
@@ -136,12 +137,13 @@ function PreviewModal({ file, onClose }) {
     return () => u && URL.revokeObjectURL(u);
   }, [cid, file]);
   const t = file.content_type || "";
+  const noSave = locked ? { onContextMenu: (e) => e.preventDefault(), draggable: false } : {};
   return (
     <Modal wide title={file.filename} onClose={onClose}>
       {err ? <div className="alert">{err}</div> : !url ? <Loading /> :
-        t.startsWith("video/") ? <video className="preview-media" src={url} controls autoPlay style={{ width: "100%" }} /> :
-        t.startsWith("image/") ? <img className="preview-media" src={url} alt={file.filename} style={{ margin: "0 auto", background: "transparent" }} /> :
-        t === "application/pdf" ? <iframe title={file.filename} src={url} style={{ width: "100%", height: "70vh", border: 0 }} /> :
+        t.startsWith("video/") ? <video className="preview-media" src={url} controls autoPlay style={{ width: "100%" }} {...(locked ? { controlsList: "nodownload noremoteplayback", disablePictureInPicture: true } : {})} {...noSave} /> :
+        t.startsWith("image/") ? <img className="preview-media" src={url} alt={file.filename} style={{ margin: "0 auto", background: "transparent" }} {...noSave} /> :
+        t === "application/pdf" ? <iframe title={file.filename} src={locked ? `${url}#toolbar=0` : url} style={{ width: "100%", height: "70vh", border: 0 }} /> :
         <Empty title="No preview available">Download the file to open it.</Empty>}
     </Modal>
   );

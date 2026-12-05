@@ -28,7 +28,7 @@ from ..models import (
     utcnow,
 )
 from ..permissions import ROLE_LABELS
-from ..schemas import ClientIn, CompanyUpdate, DepartmentIn, EmailTemplateIn, InviteIn, MembershipUpdate
+from ..schemas import ClientIn, CompanyUpdate, DepartmentIn, EmailTemplateIn, InviteIn, MembershipUpdate, ProtectionEventIn
 from ..security import new_opaque_token
 from ..services import audit, email_templates
 from ..services.notify import enqueue_email
@@ -381,3 +381,20 @@ def overview(
 
     data["recent_activity"] = [audit_row(a) for a in recent]
     return data
+
+
+# ---------------------------------------------------------------- portal protection
+# Bursts from a held key are collapsed so one attempt is one audit row.
+_PROTECTION_EVENT_GAP = timedelta(seconds=10)
+
+
+@router.post("/protection/events", status_code=202)
+def protection_event(body: ProtectionEventIn, ctx: CompanyContext = Depends(get_company_context)):
+    """The browser reports a blocked capture/copy attempt; it lands in the audit log for the super admin."""
+    action = f"protection.{body.kind}"
+    last = ctx.db.scalar(select(AuditLog).where(AuditLog.actor_id == ctx.user.id, AuditLog.action == action)
+                         .order_by(AuditLog.id.desc()).limit(1))
+    if not last or last.created_at < utcnow() - _PROTECTION_EVENT_GAP:
+        audit.record_ctx(ctx, action, "user", ctx.user.id, ctx.user.email)
+        ctx.db.commit()
+    return {"ok": True}

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
-import { useLiveEvents, useSession, WorkspaceCtx } from "../session";
+import { setSignOutReason, useLiveEvents, useSession, WorkspaceCtx } from "../session";
+import { ProtectionLayer } from "../protection";
 import { Avatar, Icon, relTime, useToast } from "../ui";
 
 function readableInk(hex) {
@@ -61,7 +62,7 @@ function NotificationsDrawer({ onClose, onChange }) {
 
 export default function Shell({ admin = false }) {
   const { cid } = useParams();
-  const { user, workspaces, signOut } = useSession();
+  const { user, workspaces, signOut, refresh } = useSession();
   const nav = useNavigate();
   const loc = useLocation();
   const toast = useToast();
@@ -91,8 +92,19 @@ export default function Shell({ admin = false }) {
       toast(m.notification.title);
       setTick((t) => t + 1);
       refreshCounts();
+    } else if (m.type === "protection_updated") {
+      refresh();
+    } else if (m.type === "banned") {
+      endSession(m.message);
     }
   });
+
+  const endSession = useCallback((message) => {
+    setSignOutReason(message);
+    signOut();
+    nav("/login", { replace: true });
+  }, [signOut, nav]);
+  const onIdle = useCallback(() => endSession("You were signed out after a period of inactivity."), [endSession]);
 
   if (!admin && !ws) return <Navigate to="/" replace />;
 
@@ -133,6 +145,7 @@ export default function Shell({ admin = false }) {
             <NavLink to="/admin" end><Icon name="home" />Overview</NavLink>
             <NavLink to="/admin/companies"><Icon name="layers" />Companies</NavLink>
             <NavLink to="/admin/users"><Icon name="users" />Users & access</NavLink>
+            <NavLink to="/admin/protection"><Icon name="lock" />Portal protection</NavLink>
             <NavLink to="/admin/audit"><Icon name="shield" />Audit log</NavLink>
             <NavLink to="/admin/emails"><Icon name="send" />Email delivery</NavLink>
             <NavLink to="/admin/system"><Icon name="settings" />System</NavLink>
@@ -190,6 +203,7 @@ export default function Shell({ admin = false }) {
           </WorkspaceCtx.Provider>
         </main>
       </div>
+      {!admin && ws.protection && <ProtectionLayer settings={ws.protection} user={user} company={ws.company} onIdle={onIdle} />}
     </div>
   );
 }

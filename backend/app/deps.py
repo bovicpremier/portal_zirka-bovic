@@ -20,7 +20,7 @@ def user_from_token(db: Session, token: str | None) -> User | None:
     if not data:
         return None
     user = db.get(User, int(data["sub"]))
-    if not user or not user.is_active or user.token_version != data.get("tv"):
+    if not user or not user.is_active or user.is_banned or user.token_version != data.get("tv"):
         return None
     return user
 

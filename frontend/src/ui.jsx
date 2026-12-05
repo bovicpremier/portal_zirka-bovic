@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { WorkspaceCtx } from "./session";
 
 // ------------------------------------------------------------------ icons (inline, stroke-based)
 const P = {
@@ -37,6 +38,8 @@ const P = {
   layers: "m12 2 10 5-10 5L2 7zM2 17l10 5 10-5M2 12l10 5 10-5",
   edit: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
   report: "M9 17v-6M13 17V7M17 17v-3M3 3h18v18H3z",
+  lock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4M12 15v2",
+  ban: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6l12.8 12.8",
 };
 
 export function Icon({ name, size, ...rest }) {
@@ -207,6 +210,7 @@ export function Progress({ total, done, review = 0, late = 0 }) {
 }
 export function FileChip({ file, onOpen, onPreview }) {
   const ext = (file.filename.split(".").pop() || "").slice(0, 4);
+  const downloadsBlocked = !!useContext(WorkspaceCtx)?.protection?.block_downloads;
   return (
     <div className="file">
       <span className="ico">{ext}</span>
@@ -215,7 +219,9 @@ export function FileChip({ file, onOpen, onPreview }) {
         <div className="cell-sub">{fmtBytes(file.size_bytes)} · {fmtDate(file.created_at)}</div>
       </div>
       {onPreview && <button className="btn sm ghost" onClick={onPreview}><Icon name="play" />Preview</button>}
-      <button className="btn sm" onClick={onOpen}><Icon name="download" />Download</button>
+      {downloadsBlocked
+        ? !onPreview && <span className="small faint">Download disabled</span>
+        : <button className="btn sm" onClick={onOpen}><Icon name="download" />Download</button>}
     </div>
   );
 }

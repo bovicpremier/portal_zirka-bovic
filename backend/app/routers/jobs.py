@@ -29,7 +29,7 @@ from ..models import (
     utcnow,
 )
 from ..schemas import CommentIn, JobIn, JobUpdate, PublishedUrlIn, PublishIn, ReviewIn, StatusAction
-from ..services import audit
+from ..services import audit, protection
 from ..services.notify import job_email_context, job_link, notify
 from ..services.storage import get_storage, store_upload
 from ..services.workflow import ACTIVE, PUBLISHABLE_TYPES, WORKABLE, next_reference, transition
@@ -495,13 +495,19 @@ def download(file_id: int, inline: bool = False, ctx: CompanyContext = Depends(g
         from .projects import _load_project
 
         _load_project(ctx, f.project_id)
+    disp = "inline" if inline and f.content_type.startswith(("image/", "video/", "audio/", "application/pdf")) else "attachment"
+    blocked = protection.downloads_blocked(ctx.user, ctx.membership, ctx.company)
+    if blocked and disp == "attachment":
+        audit.record_ctx(ctx, "protection.download_blocked", "file", f.id, f.filename)
+        ctx.db.commit()
+        raise HTTPException(403, "Downloads are disabled for your account. You can preview files in the browser.")
     storage = get_storage()
-    url = storage.presigned_url(f.storage_key, f.filename)
-    audit.record_ctx(ctx, "file.downloaded", "file", f.id, f.filename)
+    # A presigned URL is a portable download link, so restricted users are always streamed through the API instead.
+    url = None if blocked else storage.presigned_url(f.storage_key, f.filename)
+    audit.record_ctx(ctx, "file.previewed" if blocked else "file.downloaded", "file", f.id, f.filename)
     ctx.db.commit()
     if url:
         return RedirectResponse(url)
-    disp = "inline" if inline and f.content_type.startswith(("image/", "video/", "audio/", "application/pdf")) else "attachment"
     headers = {"Content-Disposition": f'{disp}; filename="{f.filename}"', "X-Content-Type-Options": "nosniff",
                "Content-Length": str(f.size_bytes), "Cache-Control": "private, max-age=0"}
     media = f.content_type if disp == "inline" else "application/octet-stream"

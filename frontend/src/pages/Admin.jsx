@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useSession } from "../session";
-import { Avatar, Card, Empty, Field, Icon, Loading, Modal, PageHead, fmtBytes, fmtDate, fmtDateTime, relTime, useAction, useAsync } from "../ui";
+import { Avatar, Card, Empty, Field, Icon, Loading, Modal, PageHead, Segmented, fmtBytes, fmtDate, fmtDateTime, relTime, useAction, useAsync } from "../ui";
 import { AuditTable } from "./Reports";
 import { WsMark } from "./Shell";
 
@@ -11,7 +11,7 @@ export default function Admin() {
   const loc = useLocation();
   if (!user.is_super_admin) return <Empty title="Super administrator access required" />;
   const section = loc.pathname.split("/")[2] || "";
-  return { "": <Overview />, companies: <Companies />, users: <Users />, audit: <AuditAll />, emails: <Emails />, system: <System /> }[section] || <Overview />;
+  return { "": <Overview />, companies: <Companies />, users: <Users />, protection: <Protection />, audit: <AuditAll />, emails: <Emails />, system: <System /> }[section] || <Overview />;
 }
 
 function Overview() {
@@ -115,24 +115,114 @@ function InviteAdmin({ company, onClose }) {
 
 function Users() {
   const [q, setQ] = useState("");
+  const [show, setShow] = useState("all");
   const { data, loading, reload } = useAsync(() => api("/admin/users", { params: { q } }), [q]);
   const [run] = useAction();
+  const [banning, setBanning] = useState(null);
+  const banned = (data || []).filter((u) => u.is_banned).length;
+  const rows = (data || []).filter((u) => show === "all" || (show === "banned") === u.is_banned);
   return (
     <>
-      <PageHead eyebrow="Organisation" title="Users & access" sub="Everyone across both companies, with their workspace memberships." />
-      <div className="filters"><input className="input" placeholder="Search by name or email" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-      <Card flush>{loading ? <Loading /> : (
+      <PageHead eyebrow="Organisation" title="Users & access" sub="Everyone across both companies, with their workspace memberships. Banning signs a person out everywhere and stops them signing in again." />
+      <div className="filters">
+        <input className="input" placeholder="Search by name or email" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Segmented value={show} onChange={setShow} options={[{ value: "all", label: "Everyone" }, { value: "active", label: "Not banned" }, { value: "banned", label: `Banned (${banned})` }]} />
+      </div>
+      <Card flush>{loading ? <Loading /> : !rows.length ? <Empty title={show === "banned" ? "Nobody is banned" : "No users found"} /> : (
         <div className="table-wrap"><table className="data"><thead><tr><th>User</th><th>Workspaces</th><th>2FA</th><th>Last sign-in</th><th /></tr></thead>
-          <tbody>{data.map((u) => (
-            <tr key={u.id} style={{ opacity: u.is_active ? 1 : .55 }}>
-              <td><div className="row"><Avatar user={u} /><div><div className="cell-title">{u.full_name} {u.is_super_admin && <span className="pill violet nodot">Super admin</span>}</div><div className="cell-sub">{u.email}</div></div></div></td>
+          <tbody>{rows.map((u) => (
+            <tr key={u.id} style={{ opacity: u.is_active && !u.is_banned ? 1 : .6 }}>
+              <td><div className="row"><Avatar user={u} /><div>
+                <div className="cell-title">{u.full_name} {u.is_super_admin && <span className="pill violet nodot">Super admin</span>} {u.is_banned && <span className="pill bad">Banned</span>}</div>
+                <div className="cell-sub">{u.email}</div>
+                {u.is_banned && <div className="small" style={{ color: "var(--bad)" }}>Banned {relTime(u.banned_at)}{u.banned_reason ? ` · ${u.banned_reason}` : ""}</div>}
+              </div></div></td>
               <td className="small">{u.memberships.map((m) => <div key={m.company_id}>{m.company} · <span className="muted">{m.role.replace(/_/g, " ")}</span>{!m.is_active && " (inactive)"}</div>)}{!u.memberships.length && <span className="faint">—</span>}</td>
               <td>{u.totp_enabled ? <span className="pill ok">On</span> : <span className="pill">Off</span>}</td>
               <td className="small muted">{u.last_login_at ? relTime(u.last_login_at) : "Never"}</td>
-              <td style={{ textAlign: "right" }}>{!u.is_super_admin && <button className="btn sm ghost danger" onClick={async () => { await run(() => api(`/admin/users/${u.id}/active`, { method: "POST", params: { active: !u.is_active } }), u.is_active ? "User deactivated and signed out" : "User reactivated"); reload(); }}>{u.is_active ? "Deactivate" : "Reactivate"}</button>}</td>
+              <td style={{ textAlign: "right" }} className="nowrap">{!u.is_super_admin && <>
+                {u.is_banned
+                  ? <button className="btn sm" onClick={async () => { await run(() => api(`/admin/users/${u.id}/unban`, { method: "POST" }), `${u.full_name} can sign in again`); reload(); }}>Lift ban</button>
+                  : <button className="btn sm danger" onClick={() => setBanning(u)}><Icon name="ban" />Ban</button>}{" "}
+                {!u.is_banned && <button className="btn sm ghost" onClick={async () => { await run(() => api(`/admin/users/${u.id}/active`, { method: "POST", params: { active: !u.is_active } }), u.is_active ? "User deactivated and signed out" : "User reactivated"); reload(); }}>{u.is_active ? "Deactivate" : "Reactivate"}</button>}
+              </>}</td>
             </tr>
           ))}</tbody></table></div>
       )}</Card>
+      {banning && <BanModal user={banning} onClose={() => setBanning(null)} onDone={() => { setBanning(null); reload(); }} />}
+    </>
+  );
+}
+
+function BanModal({ user, onClose, onDone }) {
+  const [reason, setReason] = useState("");
+  const [run, busy] = useAction();
+  const ban = async () => { await run(() => api(`/admin/users/${user.id}/ban`, { method: "POST", body: { reason } }), `${user.full_name} is banned and has been signed out`); onDone(); };
+  return (
+    <Modal title={`Ban ${user.full_name}?`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn danger solid" disabled={busy} onClick={ban}><Icon name="ban" />Ban user</button></>}>
+      <div className="stack">
+        <p className="muted" style={{ margin: 0 }}>{user.email} will be signed out on every device straight away and won't be able to sign in to either company until you lift the ban. Their jobs, files and history are kept.</p>
+        <Field label="Reason" help="Shown to them on the sign-in page and kept in the audit log. Optional.">
+          <textarea className="input" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Shared client footage outside the portal" autoFocus />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+const PROTECTION_OPTIONS = [
+  { key: "anti_screenshot", title: "Anti-screenshot", desc: "Hides the portal whenever the window loses focus (snipping tools, screen recorders and app switching all trigger this) and blocks the Print Screen and screenshot shortcuts the browser can see. Each attempt is logged." },
+  { key: "watermark", title: "Identity watermark", desc: "Tiles the viewer's name, email and the current time across every screen, so any photo or capture that does get out shows who took it." },
+  { key: "disable_copy", title: "Block copying", desc: "Turns off text selection, copy, cut, drag and the right-click menu. Typing in forms still works." },
+  { key: "disable_print", title: "Block printing", desc: "Ctrl+P is blocked and anything printed comes out blank." },
+  { key: "block_devtools", title: "Block developer shortcuts", desc: "Intercepts F12, Ctrl+Shift+I/J/C, Ctrl+U (view source) and Ctrl+S (save page)." },
+  { key: "block_downloads", title: "Block file downloads", desc: "Staff can preview images, videos and PDFs in the browser but can't download files. Enforced on the server." },
+];
+
+function Protection() {
+  const { data, loading, setData } = useAsync(() => api("/admin/protection"), []);
+  const [run, busy] = useAction();
+  if (loading) return <Loading />;
+  const save = async (row, patch) => {
+    const settings = { ...row.settings, ...patch };
+    const r = await run(() => api(`/admin/companies/${row.company.id}/protection`, { method: "PUT", body: settings }), "Protection updated. Open sessions pick it up immediately.");
+    if (r) setData((rows) => rows.map((x) => (x.company.id === row.company.id ? { ...x, settings: r.settings } : x)));
+  };
+  return (
+    <>
+      <PageHead eyebrow="Organisation" title="Portal protection" sub="Lock down what staff can capture, copy or take away from each company's portal. Only you can change these settings." />
+      <div className="alert info" style={{ marginBottom: 16 }}>
+        No website can fully stop a screenshot. The operating system takes it, or someone photographs the screen with a phone. These controls make capturing hard and leave a trace: the watermark identifies the person and every blocked attempt is recorded in the <Link to="/admin/audit" style={{ color: "inherit", textDecoration: "underline" }}>audit log</Link>.
+      </div>
+      <div className="grid g-2">
+        {data.map((row) => {
+          const s = row.settings;
+          const active = PROTECTION_OPTIONS.filter((o) => s[o.key]).length + (s.idle_timeout_minutes > 0 ? 1 : 0);
+          return (
+            <Card key={row.company.id}
+              title={<span className="row"><WsMark company={row.company} />{row.company.name}</span>}
+              sub={`${active ? `${active} protection${active > 1 ? "s" : ""} on` : "Unprotected"} · ${row.attempts_30d} blocked attempt${row.attempts_30d === 1 ? "" : "s"} in 30 days`}
+              actions={<span className={`pill ${active ? "ok" : ""}`}>{active ? "Protected" : "Off"}</span>}>
+              {PROTECTION_OPTIONS.map((o) => (
+                <div key={o.key} className="switch-row">
+                  <div><div className="t">{o.title}</div><div className="d">{o.desc}</div></div>
+                  <button type="button" role="switch" className="switch" aria-checked={!!s[o.key]} aria-label={`${o.title} for ${row.company.name}`} disabled={busy} onClick={() => save(row, { [o.key]: !s[o.key] })} />
+                </div>
+              ))}
+              <div className="switch-row">
+                <div><div className="t">Auto sign-out when idle</div><div className="d">Signs people out after a period with no mouse or keyboard activity.</div></div>
+                <select className="select" style={{ width: 120 }} value={s.idle_timeout_minutes} disabled={busy} onChange={(e) => save(row, { idle_timeout_minutes: Number(e.target.value) })} aria-label={`Idle sign-out for ${row.company.name}`}>
+                  {[0, 5, 10, 15, 30, 60].map((m) => <option key={m} value={m}>{m ? `${m} min` : "Off"}</option>)}
+                </select>
+              </div>
+              <div className="switch-row">
+                <div><div className="t">Also apply to managers</div><div className="d">Off: only staff and freelancers are restricted. On: managers and company administrators too. You are never restricted.</div></div>
+                <button type="button" role="switch" className="switch" aria-checked={!!s.apply_to_managers} aria-label={`Apply to managers in ${row.company.name}`} disabled={busy} onClick={() => save(row, { apply_to_managers: !s.apply_to_managers })} />
+              </div>
+            </Card>
+          );
+        })}
+      </div>
     </>
   );
 }

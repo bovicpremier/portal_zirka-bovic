@@ -32,7 +32,7 @@ from ..security import (
     verify_password,
     verify_totp,
 )
-from ..services import audit
+from ..services import audit, protection
 from ..services.notify import enqueue_email
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -68,12 +68,26 @@ def session_payload(db: Session, user: User) -> dict:
                 continue
             workspaces.append({"company": ser.company(m.company), "role": m.role.value, "role_label": ROLE_LABELS[m.role],
                                "department": {"id": m.department.id, "name": m.department.name} if m.department else None,
-                               "permissions": sorted(permissions_for(m.role))})
+                               "permissions": sorted(permissions_for(m.role)),
+                               "protection": protection.effective(user, m, m.company)})
     return {
         "user": {**ser.user_brief(user), "phone": user.phone, "bio": user.bio, "timezone": user.timezone,
                  "is_super_admin": user.is_super_admin, "totp_enabled": user.totp_enabled, "created_at": user.created_at},
         "workspaces": workspaces,
     }
+
+
+def ban_message(user: User) -> str:
+    msg = "This account has been banned by the administrator."
+    return f"{msg} Reason: {user.banned_reason}" if user.banned_reason else msg
+
+
+def _reject_banned(db: Session, user: User, request: Request) -> None:
+    """Only called after the password checked out, so the message reveals nothing to strangers."""
+    if user.is_banned:
+        audit.record(db, "auth.login_banned", actor_id=user.id, entity_type="user", entity_id=user.id, ip=_ip(request))
+        db.commit()
+        raise HTTPException(403, ban_message(user))
 
 
 def _issue(db: Session, user: User, request: Request) -> dict:
@@ -102,6 +116,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
         audit.record(db, "auth.login_failed", actor_id=user.id, entity_type="user", entity_id=user.id, ip=_ip(request))
         db.commit()
         raise generic
+    _reject_banned(db, user, request)
     if user.totp_enabled:
         return {"two_factor_required": True, "challenge_token": create_token(user.id, user.token_version, "2fa", minutes=5)}
     return _issue(db, user, request)
@@ -113,6 +128,7 @@ def login_2fa(body: TwoFactorIn, request: Request, db: Session = Depends(get_db)
     user = db.get(User, int(data["sub"])) if data else None
     if not user or not user.is_active or user.token_version != data.get("tv"):
         raise HTTPException(401, "Your sign-in session expired. Please sign in again.")
+    _reject_banned(db, user, request)
     if not verify_totp(user.totp_secret, body.code):
         audit.record(db, "auth.2fa_failed", actor_id=user.id, ip=_ip(request))
         db.commit()
