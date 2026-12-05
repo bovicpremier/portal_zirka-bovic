@@ -2,6 +2,7 @@
 clients, email templates, company audit log and the management overview."""
 from datetime import date, datetime, timedelta
 
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -27,10 +28,10 @@ from ..models import (
     User,
     utcnow,
 )
-from ..permissions import ROLE_LABELS
+from ..permissions import GRANTABLE, ROLE_LABELS, clean_features
 from ..schemas import ClientIn, CompanyUpdate, DepartmentIn, EmailTemplateIn, InviteIn, MembershipUpdate, ProtectionEventIn
 from ..security import new_opaque_token
-from ..services import audit, email_templates
+from ..services import audit, email_templates, integrations
 from ..services.notify import absolute_url, enqueue_email
 from ..services.performance import DEFAULT_WEIGHTS, weights_for
 
@@ -143,6 +144,26 @@ def update_member(membership_id: int, body: MembershipUpdate, ctx: CompanyContex
     return ser.member(m)
 
 
+class FeaturesIn(BaseModel):
+    features: list[str] = Field(default_factory=list, max_length=10)
+
+
+@router.put("/members/{membership_id}/features")
+def set_member_features(membership_id: int, body: FeaturesIn, ctx: CompanyContext = Depends(require_perm("users.manage"))):
+    """A company admin decides who gets the sales features (Prospects, AI helper, sending emails, weekly report)."""
+    m = ctx.get_owned(Membership, membership_id, "Member")
+    before, after = set(m.features or []), set(clean_features(body.features))
+    m.features = sorted(after) or None
+    if before != after:
+        on, off = sorted(after - before), sorted(before - after)
+        audit.record_ctx(ctx, "member.features", "membership", m.id,
+                         f"{m.user.full_name}: " + "; ".join(x for x in (
+                             ("on " + ", ".join(GRANTABLE[f] for f in on)) if on else "",
+                             ("off " + ", ".join(GRANTABLE[f] for f in off)) if off else "") if x))
+    ctx.db.commit()
+    return ser.member(m)
+
+
 @router.get("/invitations")
 def invitations(ctx: CompanyContext = Depends(require_perm("users.manage"))):
     rows = ctx.db.scalars(
@@ -171,7 +192,7 @@ def invite(body: InviteIn, ctx: CompanyContext = Depends(require_perm("users.man
                      token_hash=hashed, invited_by_id=ctx.user.id, expires_at=utcnow() + timedelta(days=7))
     ctx.db.add(inv)
     ctx.db.flush()
-    link = f"{get_settings().frontend_url}/accept-invite?token={raw}"
+    link = f"{integrations.public_url()}/accept-invite?token={raw}"
     enqueue_email(ctx.db, ctx.company, email, "invitation", {"link": link, "actor_name": ctx.user.full_name}, recipient_name=body.full_name or email)
     audit.record_ctx(ctx, "invitation.sent", "invitation", inv.id, f"{email} as {body.role.value}")
     ctx.db.commit()
@@ -275,7 +296,7 @@ def _sample_ctx(ctx: CompanyContext) -> dict:
             "recipient_name": "Alex Morgan", "job_title": "Product launch teaser (30s)", "job_reference": "ZIR-00042",
             "job_description": "Cut a 30-second teaser from the supplied footage. Brand colours, captions on.",
             "priority": "High", "deadline": "Fri 12 Dec 2026, 17:00 UTC", "manager_name": ctx.user.full_name,
-            "link": get_settings().frontend_url, "message": "Please tighten the opening by two seconds.",
+            "link": integrations.public_url(), "message": "Please tighten the opening by two seconds.",
             "project_name": "Spring Campaign", "actor_name": ctx.user.full_name}
 
 

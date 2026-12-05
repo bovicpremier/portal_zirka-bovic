@@ -98,7 +98,7 @@ def get_company_context(
     if not membership and not user.is_super_admin:
         # Do not reveal whether the company exists to outsiders.
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Company not found")
-    perms = permissions_for(membership.role if membership else None, user.is_super_admin)
+    perms = permissions_for(membership.role if membership else None, user.is_super_admin, membership.features if membership else None)
     ip = request.client.host if request.client else None
     # Until a required work agreement is signed, only the agreement endpoints are open.
     if not request.url.path.startswith(f"/api/companies/{company_id}/agreement"):

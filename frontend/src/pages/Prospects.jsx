@@ -8,6 +8,7 @@ import {
   Avatar, Card, CountUp, Empty, Field, Icon, Loading, Modal, MoreMenu, PageHead, celebrate, fmtDate, relTime, useAction, useAsync, usePref, useToast,
 } from "../ui";
 import { localDay } from "./Growth";
+import { AccessModal, ConvertModal, PackagesModal, ProjectLink, ProposalModal, QueueModal, ReportModal, WebsitePreview } from "./SalesTools";
 
 export const STAGES = [
   { key: "found", label: "Found", hint: "Not contacted yet", color: "#8A8F98" },
@@ -70,8 +71,24 @@ function FollowChip({ p }) {
 
 // ------------------------------------------------------------------ page
 export default function Prospects() {
+  const { can } = useWorkspace();
+  if (!can("sales.use")) {
+    return (
+      <>
+        <PageHead eyebrow="Sales" title="Prospects" />
+        <Card><div className="locked"><span className="lk-ico"><Icon name="lock" size={22} /></span><h3 style={{ margin: 0 }}>Prospects is switched off for you</h3>
+          <p className="small muted" style={{ margin: 0, maxWidth: 420 }}>Your company admin chooses who works on sales. Ask them to give you access under Prospects → Who has access.</p></div></Card>
+      </>
+    );
+  }
+  return <ProspectsPage />;
+}
+
+function ProspectsPage() {
   const { cid, can } = useWorkspace();
   const manage = can("growth.manage");
+  const canAI = can("sales.ai"), canEmail = can("sales.email");
+  const [tool, setTool] = useState(null); // queue | access | packages | report
   const [sp, setSp] = useSearchParams();
   const [layout, setLayout] = usePref("prospects.layout", "board");
   const [q, setQ] = useState("");
@@ -103,6 +120,7 @@ export default function Prospects() {
 
   const s = sum.data;
   const readyCount = (list.data || []).filter((p) => p.email_ready).length;
+  const myQueue = (list.data || []).filter((p) => p.email_ready && (!p.owner || p.owner.id === user?.id)).length;
   const tiles = s ? [
     { label: "Follow-ups due", value: s.my_due, suffix: s.due !== s.my_due ? ` mine · ${s.due} all` : "", hint: "Today or overdue", icon: "clock", tone: s.my_due ? "warn" : "ok", on: dueOnly, click: () => setDueOnly((v) => !v) },
     { label: "Contacts this week", value: s.week.contacts, suffix: "", hint: `${s.week.my_contacts} by you · calls, visits, messages`, icon: "phone", tone: "brand" },
@@ -112,7 +130,17 @@ export default function Prospects() {
 
   return (
     <>
-      <PageHead eyebrow="Sales" title="Prospects" sub={`Businesses across the ${s?.market || "US"} with no website, no social media, or hiring for it: find them, reach out, follow up, win them.`} />
+      <PageHead eyebrow="Sales" title="Prospects" sub={`Businesses across the ${s?.market || "US"} with no website, no social media, or hiring for it: find them, reach out, follow up, win them.`}>
+        {canEmail && <button className="btn" onClick={() => setTool("queue")}><Icon name="mail" />Today's emails{myQueue ? <span className="n-badge">{myQueue}</span> : null}</button>}
+        {canAI && <button className="btn ai-btn" onClick={() => setFinding(true)}><Icon name="sparkle" />Find with {s?.ai_names?.find || "AI"}</button>}
+        <button className="btn primary" onClick={() => setEditing({})}><Icon name="plus" />Add prospect</button>
+        <span className="p-toolbar-more"><MoreMenu label="More sales tools">
+          {manage && canAI && <button role="menuitem" onClick={() => setAuto(true)}><Icon name="refresh" size={15} />Automatic searches{s?.auto_searches ? ` (${s.auto_searches} on)` : ""}</button>}
+          <button role="menuitem" onClick={() => setTool("packages")}><Icon name="layers" size={15} />Packages and prices</button>
+          {can("sales.report") && <button role="menuitem" onClick={() => setTool("report")}><Icon name="chart" size={15} />Weekly report</button>}
+          {can("users.manage") && <button role="menuitem" onClick={() => setTool("access")}><Icon name="lock" size={15} />Who has access</button>}
+        </MoreMenu></span>
+      </PageHead>
 
       {s && (
         <div className="stat-tiles p-tiles">
@@ -143,13 +171,10 @@ export default function Prospects() {
           <button className={layout === "board" ? "on" : ""} aria-pressed={layout === "board"} title="Board" onClick={() => setLayout("board")}><Icon name="columns" size={15} /></button>
           <button className={layout === "table" ? "on" : ""} aria-pressed={layout === "table"} title="List" onClick={() => setLayout("table")}><Icon name="menu" size={15} /></button>
         </div>
-        {manage && <button className="btn" onClick={() => setAuto(true)}><Icon name="refresh" />Auto search{s?.auto_searches ? <span className="n-badge">{s.auto_searches}</span> : null}</button>}
-        <button className="btn ai-btn" onClick={() => setFinding(true)}><Icon name="sparkle" />Find with {s?.ai_names?.find || "AI"}</button>
-        <button className="btn primary" onClick={() => setEditing({})}><Icon name="plus" />Add prospect</button>
       </div>
 
       {list.loading && !list.data ? <Card><Loading /></Card> : !(list.data || []).length ? (
-        <Playbook onFind={() => setFinding(true)} onAdd={() => setEditing({})} market={s?.market} who={s?.ai_names?.find || "AI"} />
+        <Playbook onFind={canAI ? () => setFinding(true) : null} onAdd={() => setEditing({})} market={s?.market} who={s?.ai_names?.find || "AI"} />
       ) : layout === "board" ? (
         <Board rows={rows} onOpen={open} onMove={move} />
       ) : (
@@ -160,6 +185,10 @@ export default function Prospects() {
       {editing && <ProspectForm prospect={editing} manage={manage} onClose={() => setEditing(null)} onSaved={(p) => { setEditing(null); reload(); if (!editing.id) open(p.id); }} />}
       {finding && <FindModal ai={s?.ai} who={s?.ai_names?.find || "AI"} market={s?.market} manage={manage} onClose={() => setFinding(false)} onImported={() => { setFinding(false); reload(); }} />}
       {auto && <AutoSearchModal onClose={() => { setAuto(false); reload(); }} />}
+      {tool === "queue" && <QueueModal manage={manage} onClose={() => { setTool(null); reload(); }} onOpen={(id) => { setTool(null); open(id); }} onChanged={() => sum.reload()} />}
+      {tool === "access" && <AccessModal onClose={() => setTool(null)} />}
+      {tool === "packages" && <PackagesModal onClose={() => setTool(null)} />}
+      {tool === "report" && <ReportModal onClose={() => setTool(null)} />}
     </>
   );
 }
@@ -181,7 +210,7 @@ function Playbook({ onFind, onAdd, market, who }) {
         </div>
         <div className="pb-steps">{steps.map((x, i) => <div key={x.title} className="pb-step flip-in" style={{ "--i": i }}><span><Icon name={x.icon} size={16} /></span><b>{i + 1}. {x.title}</b><p>{x.text}</p></div>)}</div>
         <div className="row wrap" style={{ gap: 8 }}>
-          <button className="btn ai-btn" onClick={onFind}><Icon name="sparkle" />Find businesses with {who}</button>
+          {onFind && <button className="btn ai-btn" onClick={onFind}><Icon name="sparkle" />Find businesses with {who}</button>}
           <button className="btn" onClick={onAdd}><Icon name="plus" />Add one yourself</button>
         </div>
       </div>
@@ -251,6 +280,9 @@ function ProspectDetail({ id, manage, writer, onClose, onChanged, onEdit }) {
   const [lostReason, setLostReason] = useState("");
   const [del, setDel] = useState(false);
   const [compose, setCompose] = useState(null);
+  const [side, setSide] = useState(null); // proposal | convert
+  const { can } = useWorkspace();
+  const canAI = can("sales.ai"), canEmail = can("sales.email"), canConvert = can("clients.manage") && can("projects.manage");
   const [run, busy] = useAction();
   useEffect(() => { setKind(null); setNote(""); setCompose(null); }, [id]);
   const changed = () => { reload(); onChanged(); };
@@ -287,6 +319,15 @@ function ProspectDetail({ id, manage, writer, onClose, onChanged, onEdit }) {
             </div>
           )}
 
+          {p.stage === "won" && (p.project_id ? (
+            <div className="next-step"><Icon name="check" size={16} /><span className="grow"><b>{p.name} is a client.</b> <span className="small muted">Their launch project is set up.</span></span><ProjectLink p={p} /></div>
+          ) : canConvert ? (
+            <div className="next-step"><Icon name="star" size={16} /><span className="grow"><b>Won! Next: set them up as a client.</b> <span className="small muted">Creates the client, a launch project and starter jobs.</span></span>
+              <button className="btn sm primary" onClick={() => setSide("convert")}><Icon name="briefcase" size={14} />Set up client</button></div>
+          ) : (
+            <div className="next-step"><Icon name="star" size={16} /><span className="grow"><b>Won!</b> <span className="small muted">Your managers have been told, so they can set up the client and project.</span></span></div>
+          ))}
+
           <div className="pd-grid">
             <div className="stack" style={{ gap: 16, minWidth: 0 }}>
               <section className="jd-block">
@@ -294,7 +335,7 @@ function ProspectDetail({ id, manage, writer, onClose, onChanged, onEdit }) {
                 <div className="pd-actions">
                   {ACTIONS.map((a) => <button key={a.kind} className={`pd-act ${kind === a.kind ? "on" : ""}`} onClick={() => setKind(kind === a.kind ? null : a.kind)} aria-pressed={kind === a.kind}><Icon name={a.icon} size={17} />{a.label}</button>)}
                 </div>
-                {!compose && !p.email_opt_out && <button className="btn sm send-mail-btn" onClick={() => setCompose({ subject: "", body: "" })}><Icon name="send" size={14} />Write and send an email</button>}
+                {canEmail && !compose && !p.email_opt_out && <button className="btn sm send-mail-btn" onClick={() => setCompose({ subject: "", body: "" })}><Icon name="send" size={14} />Write and send an email</button>}
                 {kind && (
                   <div className="pd-log swing-in">
                     <textarea className="textarea short" value={note} onChange={(e) => setNote(e.target.value)} autoFocus
@@ -315,7 +356,7 @@ function ProspectDetail({ id, manage, writer, onClose, onChanged, onEdit }) {
               </section>
 
               {compose && <EmailComposer p={p} draft={compose} onCancel={() => setCompose(null)} onSent={() => { setCompose(null); changed(); }} />}
-              <ClaudeWriter id={id} who={writer} onSend={p.email_opt_out ? null : (d) => setCompose(d)} />
+              {canAI && <ClaudeWriter id={id} who={writer} onSend={p.email_opt_out || !canEmail ? null : (d) => setCompose(d)} />}
 
               <section className="jd-block">
                 <div className="jd-block-title">History</div>
@@ -361,11 +402,19 @@ function ProspectDetail({ id, manage, writer, onClose, onChanged, onEdit }) {
                   {!p.maps_url && <a className="btn sm ghost" href={`https://www.google.com/maps/search/${encodeURIComponent(`${p.name} ${p.area || ""}`)}`} target="_blank" rel="noreferrer noopener"><Icon name="pin" size={14} />Find on Google Maps</a>}
                 </div>
                 {p.notes && <p className="pd-notes">{p.notes}</p>}
+                {!["won", "lost"].includes(p.stage) && <button className="btn sm" style={{ marginTop: 12 }} onClick={() => setSide("proposal")}><Icon name="file" size={14} />Make a proposal (PDF)</button>}
               </section>
+              <WebsitePreview p={p} canMake={canAI} onChanged={changed}
+                onInsert={canEmail && !p.email_opt_out ? (url) => {
+                  const text = `I put together a free preview of what a website for ${p.name} could look like:\n${url}\n\nNo cost and no obligation. Happy to walk you through it.`;
+                  setCompose((c) => (c ? { ...c, insert: { text, n: Date.now() } } : { subject: `A free website preview for ${p.name}`, body: text }));
+                } : null} />
             </aside>
           </div>
         </div>
       )}
+      {side === "proposal" && <ProposalModal p={p} onClose={() => setSide(null)} onDone={() => { setSide(null); changed(); }} />}
+      {side === "convert" && <ConvertModal p={p} onClose={() => setSide(null)} onDone={() => { setSide(null); changed(); }} />}
       {del && (
         <Modal title={`Delete ${p.name}?`} icon="trash" className="modal-danger" onClose={() => setDel(false)}
           footer={<><button className="btn" autoFocus onClick={() => setDel(false)}>Keep it</button><button className="btn danger solid" onClick={async () => { await run(() => api(`/companies/${cid}/prospects/${id}`, { method: "DELETE" }), "Prospect deleted"); setDel(false); onChanged(); onClose(); }}><Icon name="trash" />Delete</button></>}>
@@ -429,6 +478,7 @@ function EmailComposer({ p, draft, onCancel, onSent }) {
   const [subject, setSubject] = useState(draft.subject);
   const [body, setBody] = useState(draft.body);
   const [days, setDays] = useState(3);
+  useEffect(() => { if (draft.insert) setBody((b) => (b.trim() ? `${b.trimEnd()}\n\n${draft.insert.text}` : draft.insert.text)); }, [draft.insert?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const [err, setErr] = useState(null);
   const [sending, setSending] = useState(false);
   const ok = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to.trim()) && subject.trim().length >= 3 && body.trim().length >= 20;

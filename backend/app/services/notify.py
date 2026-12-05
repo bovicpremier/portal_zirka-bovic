@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from . import integrations
 from ..models import Company, EmailOutbox, EmailTemplate, Job, Notification, User
 from . import email_templates
 from .realtime import queue_push
@@ -17,12 +18,12 @@ from .realtime import queue_push
 def absolute_url(url: str | None) -> str | None:
     """Emails are read outside the portal, so site-relative asset paths (e.g. /logos/x.png) need the portal's origin."""
     if url and url.startswith("/") and not url.startswith("//"):
-        return f"{get_settings().frontend_url.rstrip('/')}{url}"
+        return f"{integrations.public_url()}{url}"
     return url
 
 
 def job_link(company_id: int, job_id: int) -> str:
-    return f"{get_settings().frontend_url}/c/{company_id}/jobs/{job_id}"
+    return f"{integrations.public_url()}/c/{company_id}/jobs/{job_id}"
 
 
 def job_email_context(db: Session, job: Job) -> dict:

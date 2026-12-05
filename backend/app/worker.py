@@ -16,6 +16,7 @@ from .db import SessionLocal
 from .models import Company, Job, JobAssignment, JobStatus as S, utcnow
 from .services.leads import run_due as run_lead_searches
 from .services.mailer import deliver_pending
+from .services.sales import run_morning_drafts, run_weekly_reports
 from .services.notify import job_email_context, notify
 from .services.workflow import transition
 
@@ -65,6 +66,8 @@ def run_once() -> dict:
     with SessionLocal() as db:
         stats = {"reminders": deadline_reminders(db), "overdue": mark_overdue(db)}
         stats["emails"] = deliver_pending(db)
+        stats["sales_reports"] = run_weekly_reports(db)
+        stats["morning_drafts"] = run_morning_drafts(db)  # AI calls: a few per pass
         stats["lead_searches"] = run_lead_searches(db)  # slow (a minute or two each), so last
     return stats
 

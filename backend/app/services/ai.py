@@ -18,7 +18,7 @@ import logging
 import anthropic
 
 from ..config import get_settings
-from . import gemini
+from . import gemini, integrations
 
 log = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ NAMES = {"claude": "Claude", "gemini": "Gemini"}
 
 
 def claude_enabled() -> bool:
-    return bool(get_settings().anthropic_api_key)
+    return bool(integrations.get("anthropic_api_key"))
 
 
 def enabled() -> bool:
@@ -74,10 +74,22 @@ def _fallback(job: str, run):
     raise last
 
 
+def ping(prov: str) -> None:
+    """A tiny request to check a key works (used by Admin → System)."""
+    if prov == "gemini":
+        if not gemini.enabled():
+            raise AIError("No Gemini key saved yet.")
+        gemini._create(input="Reply with the word OK.")
+    else:
+        if not claude_enabled():
+            raise AIError("No Claude key saved yet.")
+        _call(max_tokens=16, messages=[{"role": "user", "content": "Reply with the word OK."}])
+
+
 def _client() -> anthropic.Anthropic:
     if not claude_enabled():
         raise AIError("The AI helper is off. Add ANTHROPIC_API_KEY to backend/.env and restart the server.")
-    return anthropic.Anthropic(api_key=get_settings().anthropic_api_key, timeout=240.0, max_retries=2)
+    return anthropic.Anthropic(api_key=integrations.get("anthropic_api_key"), timeout=240.0, max_retries=2)
 
 
 def _call(**kw):
@@ -295,3 +307,59 @@ def draft_outreach(agency: str, sender: str, prospect: dict, history: list[str],
     if channel != "email":
         out["subject"] = ""
     return out
+
+
+# ------------------------------------------------------------------ free website mockup
+MOCKUP_SYSTEM = (
+    "You design a one-page website preview for a small business, as one self-contained HTML file. "
+    "Rules: inline CSS in a <style> tag; no JavaScript at all; no external images (use CSS colour, gradients and simple "
+    "shapes instead); you may load one or two Google Fonts with a <link> tag. Mobile-friendly. Modern, clean and warm, "
+    "with colours that suit the trade. Sections: a hero with the business name and a short line about what they do and "
+    "where; their main services (typical for this trade, worded generally); why choose them (use real facts given, like "
+    "their star rating and number of reviews; otherwise general strengths); the area they serve; a contact section with "
+    "their phone as a tel: link if given. Never invent facts: no made-up reviews, quotes, prices, awards, years in "
+    "business, emails or addresses. Where something is unknown, write a short neutral line instead. "
+    "At the very top, a slim banner: 'Free website preview made for {name} by {agency}. Not live yet.' "
+    "Reply with only the HTML, starting with <!doctype html>."
+)
+
+
+def make_mockup(agency: str, prospect: dict) -> tuple[str, str]:
+    """A one-page website preview for a prospect. Returns (html, who wrote it)."""
+    system = MOCKUP_SYSTEM.replace("{name}", prospect.get("name", "this business")).replace("{agency}", agency)
+    user = f"The business:\n{json.dumps(prospect, indent=1)}"
+
+    def run(prov):
+        if prov == "gemini":
+            text = gemini._create(input=user, system_instruction=system).output_text or ""
+        else:
+            resp = _call(max_tokens=16000, system=system, messages=[{"role": "user", "content": user}],
+                         output_config={"effort": "medium"})
+            if resp.stop_reason == "max_tokens":
+                raise AIError("The page came out too long. Try again.")
+            text = _text(resp)
+        html = clean_html(text)
+        if len(html) < 400:
+            raise AIError(f"{NAMES[prov]} didn't produce a usable page. Try again.")
+        return html, NAMES[prov]
+    return _fallback("write", run)
+
+
+def clean_html(text: str) -> str:
+    """Strip code fences and anything active. The page is also served with a sandbox policy that blocks scripts."""
+    import re
+    t = (text or "").strip()
+    t = re.sub(r"^```[a-zA-Z]*\s*", "", t)
+    t = re.sub(r"\s*```\s*$", "", t)
+    start = t.lower().find("<!doctype")
+    if start < 0:
+        start = t.lower().find("<html")
+    if start < 0:
+        return ""
+    t = t[start:]
+    t = re.sub(r"<script\b[^>]*>.*?</script\s*>", "", t, flags=re.I | re.S)
+    t = re.sub(r"<script\b[^>]*/?>", "", t, flags=re.I)
+    t = re.sub(r"<(iframe|object|embed|form|base|meta\s+http-equiv)\b[^>]*>", "", t, flags=re.I)
+    t = re.sub(r"\son[a-z]+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", "", t, flags=re.I)
+    t = re.sub(r"(href|src)\s*=\s*([\"'])\s*javascript:[^\"']*\2", r'\1="#"', t, flags=re.I)
+    return t[:300_000]

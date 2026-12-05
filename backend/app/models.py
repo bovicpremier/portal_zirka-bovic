@@ -170,6 +170,7 @@ class Membership(Base):
     role: Mapped[Role] = mapped_column(_enum(Role))
     department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id", ondelete="SET NULL"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    features: Mapped[list | None] = mapped_column(JSON)  # extra features an admin granted, see permissions.GRANTABLE
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     user: Mapped[User] = relationship(back_populates="memberships")
@@ -639,6 +640,15 @@ class Prospect(Base):
     lost_reason: Mapped[str | None] = mapped_column(String(300))
     email_opt_out: Mapped[bool] = mapped_column(Boolean, default=False)  # asked us to stop emailing
     opted_out_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # free website mockup made by the AI, shared at /api/preview/<token>
+    mockup_token: Mapped[str | None] = mapped_column(String(40), unique=True, index=True)
+    mockup_html: Mapped[str | None] = mapped_column(Text)
+    mockup_at: Mapped[datetime | None] = mapped_column(DateTime)
+    mockup_views: Mapped[int] = mapped_column(Integer, default=0)
+    mockup_viewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # once won: the client and launch project made from it
+    client_id: Mapped[int | None] = mapped_column(ForeignKey("clients.id", ondelete="SET NULL"))
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"))
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
@@ -680,3 +690,17 @@ class LeadSearch(Base):
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+
+
+class OutreachDraft(Base):
+    """An email the AI wrote overnight for a prospect that's due one; a person checks it and sends it."""
+    __tablename__ = "outreach_drafts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    prospect_id: Mapped[int] = mapped_column(ForeignKey("prospects.id", ondelete="CASCADE"), unique=True)
+    kind: Mapped[str] = mapped_column(String(20), default="first")  # first | follow_up
+    subject: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    written_by: Mapped[str | None] = mapped_column(String(20))  # Claude / Gemini
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+

@@ -10,6 +10,7 @@ import hmac
 from html import escape
 
 from ..config import get_settings
+from . import integrations
 
 
 def unsubscribe_sig(prospect_id: int) -> str:
@@ -22,7 +23,7 @@ def check_sig(prospect_id: int, sig: str) -> bool:
 
 
 def unsubscribe_url(prospect_id: int) -> str:
-    base = get_settings().frontend_url.rstrip("/")
+    base = integrations.public_url()
     return f"{base}/api/unsubscribe/{prospect_id}/{unsubscribe_sig(prospect_id)}"
 
 

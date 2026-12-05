@@ -6,11 +6,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import serializers as ser
+from ..config import get_settings
 from ..db import get_db
 from ..deps import require_super_admin
 from ..models import AuditLog, Company, EmailOutbox, Job, JobStatus, Membership, Project, StoredFile, Submission, SubmissionStatus, User, utcnow
 from ..schemas import BanIn, CompanyCreate, CompanyUpdate, ProtectionIn, ThemeIn
-from ..services import audit, protection, theme
+from pydantic import BaseModel, Field
+
+from ..services import ai, audit, integrations, protection, theme
 from ..services.bootstrap import seed_company_defaults
 from ..services.realtime import queue_push
 from .auth import ban_message
@@ -218,3 +221,56 @@ def put_theme(body: ThemeIn, request: Request, user: User = Depends(require_supe
     audit.record(db, "system.theme_updated", actor_id=user.id, entity_type="system", summary=f"Seasonal theme: {before} → {body.mode}")
     db.commit()
     return out
+
+
+# ------------------------------------------------------------------ AI and email keys
+class IntegrationsIn(BaseModel):
+    gemini_api_key: str | None = Field(default=None, max_length=500)
+    anthropic_api_key: str | None = Field(default=None, max_length=500)
+    smtp_password: str | None = Field(default=None, max_length=500)
+    outreach_postal_address: str | None = Field(default=None, max_length=300)
+    public_url: str | None = Field(default=None, max_length=300)
+
+
+class TestIn(BaseModel):
+    what: str = Field(pattern="^(gemini|claude|email)$")
+
+
+def _integrations_out(db: Session) -> dict:
+    st = get_settings()
+    return {"fields": integrations.status(db), "ai": ai.names(),
+            "email": {"host": st.smtp_host or None, "from": st.email_from_address}}
+
+
+@router.get("/integrations")
+def get_integrations(user: User = Depends(require_super_admin), db: Session = Depends(get_db)):
+    return _integrations_out(db)
+
+
+@router.put("/integrations")
+def put_integrations(body: IntegrationsIn, user: User = Depends(require_super_admin), db: Session = Depends(get_db)):
+    data = body.model_dump(exclude_none=True)
+    url = (data.get("public_url") or "").strip()
+    if url and not url.lower().startswith(("https://", "http://")):
+        raise HTTPException(400, "The public address should start with https://")
+    changed = integrations.save(db, data, user.id)
+    if changed:  # never log values
+        audit.record(db, "system.integrations_updated", actor_id=user.id, entity_type="system",
+                     summary="Updated: " + ", ".join(integrations.FIELDS[n][0] for n in changed))
+    db.commit()
+    return _integrations_out(db)
+
+
+@router.post("/integrations/test")
+def test_integration(body: TestIn, user: User = Depends(require_super_admin), db: Session = Depends(get_db)):
+    """Check a key works: a tiny AI request, or a test email to you."""
+    if body.what == "email":
+        db.add(EmailOutbox(company_id=None, to_email=user.email, subject="Test email from your portal",
+                           html="<p>This is a test. If you can read it, sales and notification emails can be sent.</p>"))
+        db.commit()
+        return {"ok": True, "message": f"Test email queued to {user.email}. The background worker sends it within a minute."}
+    try:
+        ai.ping(body.what)
+    except ai.AIError as e:
+        return {"ok": False, "message": str(e)}
+    return {"ok": True, "message": f"{ai.NAMES[body.what]} is working."}

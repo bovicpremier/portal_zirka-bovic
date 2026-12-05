@@ -289,15 +289,91 @@ function SeasonalTheme() {
   );
 }
 
+const KEY_HELP = {
+  gemini_api_key: { help: "Finds businesses with Google Maps and Google Search.", link: "https://aistudio.google.com/apikey", linkText: "Get a Gemini key", test: "gemini" },
+  anthropic_api_key: { help: "Writes emails, call scripts and website previews.", link: "https://platform.claude.com/settings/keys", linkText: "Get a Claude key", test: "claude" },
+  smtp_password: { help: "Your Resend API key (or SMTP password). Needed to deliver any email.", link: "https://resend.com/api-keys", linkText: "Get a Resend key", test: "email" },
+  outreach_postal_address: { help: "US law requires a real mailing address in every sales email. A PO box or virtual office is fine.", placeholder: "e.g. 123 Peachtree St NE, Suite 400, Atlanta, GA 30303" },
+  public_url: { help: "The address people use to open the portal. Links in emails (unsubscribe, website previews) point here.", placeholder: "https://portal.yourdomain.com" },
+};
+
+function Integrations() {
+  const { data, setData, loading } = useAsync(() => api("/admin/integrations"), []);
+  const [edit, setEdit] = useState(null);
+  const [val, setVal] = useState("");
+  const [show, setShow] = useState(false);
+  const [testing, setTesting] = useState(null);
+  const [result, setResult] = useState({});
+  const [run, busy] = useAction();
+  const save = async (name, value) => {
+    const r = await run(() => api("/admin/integrations", { method: "PUT", body: { [name]: value } }), value ? "Saved" : "Removed");
+    if (r) { setData(r); setEdit(null); setVal(""); setShow(false); setResult((x) => ({ ...x, [name]: null })); }
+  };
+  const test = async (name, what) => {
+    setTesting(name);
+    try { const r = await api("/admin/integrations/test", { method: "POST", body: { what }, timeout: 60000 }); setResult((x) => ({ ...x, [name]: r })); }
+    catch (e) { setResult((x) => ({ ...x, [name]: { ok: false, message: e.message } })); }
+    setTesting(null);
+  };
+  const fields = data ? Object.entries(data.fields) : [];
+  return (
+    <Card title="AI and email keys" style={{ marginBottom: 16 }}
+      sub={data ? `Finding businesses: ${data.ai.find || "off"} · Writing: ${data.ai.write || "off"} · Email: ${data.fields.smtp_password.set && data.email.host ? `on (${data.email.from})` : "not set up"}` : "Paste keys here instead of editing files. They're stored encrypted and never shown again."}>
+      {loading && !data ? <Loading rows={3} /> : (
+        <div className="keys">
+          {fields.map(([name, f]) => {
+            const h = KEY_HELP[name] || {};
+            const r = result[name];
+            return (
+              <div key={name} className="key-row">
+                <div className="key-info">
+                  <div className="row wrap" style={{ gap: 8 }}>
+                    <b>{f.label}</b>
+                    <span className={`pill ${f.set ? "ok" : ""}`}>{f.set ? (f.secret ? `Saved ${f.hint || ""}` : "Set") : "Not set"}</span>
+                    {f.source === "env" && <span className="small faint">from backend/.env</span>}
+                  </div>
+                  {!f.secret && f.value && edit !== name && <div className="small" style={{ marginTop: 3 }}>{f.value}</div>}
+                  <div className="small muted" style={{ marginTop: 3 }}>{h.help} {h.link && <a href={h.link} target="_blank" rel="noreferrer noopener">{h.linkText}</a>}</div>
+                  {r && <div className={`small ${r.ok ? "ok-text" : "bad-text"}`} style={{ marginTop: 4 }}>{r.ok ? "✓ " : ""}{r.message}</div>}
+                  {edit === name && (
+                    <div className="key-edit swing-in">
+                      <div className="input-icon" style={{ flex: 1 }}>
+                        <input className="input" type={f.secret && !show ? "password" : "text"} autoComplete="off" spellCheck={false} autoFocus value={val}
+                          onChange={(e) => setVal(e.target.value)} placeholder={f.secret ? "Paste the key" : h.placeholder} onKeyDown={(e) => e.key === "Enter" && val.trim() && save(name, val)} />
+                      </div>
+                      {f.secret && <button className="btn sm ghost" type="button" onClick={() => setShow((v) => !v)}><Icon name="eye" size={14} />{show ? "Hide" : "Show"}</button>}
+                      <button className="btn sm" onClick={() => { setEdit(null); setVal(""); }}>Cancel</button>
+                      <button className="btn sm primary" disabled={busy || !val.trim()} onClick={() => save(name, val)}>Save</button>
+                    </div>
+                  )}
+                </div>
+                {edit !== name && (
+                  <div className="key-actions">
+                    {h.test && f.set && <button className="btn sm" disabled={testing === name} onClick={() => test(name, h.test)}>{testing === name ? <span className="spinner sm" /> : null}{h.test === "email" ? "Send test" : "Test"}</button>}
+                    <button className="btn sm" onClick={() => { setEdit(name); setVal(f.secret ? "" : f.value || ""); setShow(false); }}>{f.set ? "Change" : "Add"}</button>
+                    {f.source === "portal" && <button className="btn sm ghost danger" onClick={() => window.confirm(`Remove the saved ${f.label.toLowerCase()}?`) && save(name, "")}>Remove</button>}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          <p className="tiny faint" style={{ margin: "4px 0 0" }}>Keys are encrypted in the database and never sent back to the browser. A key saved here overrides the same setting in backend/.env. Changes apply within a few seconds, no restart needed.</p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function System() {
   const { data } = useAsync(() => api("/admin/overview"), []);
   return (
     <>
       <PageHead eyebrow="Organisation" title="System" sub="Infrastructure configured through environment variables — see the deployment guide." />
+      <Integrations />
       <SeasonalTheme />
       <div className="grid g-2">
         <Card title="Storage">{data ? <><div className="stat" style={{ padding: 0 }}><span className="value">{fmtBytes(data.totals.storage_bytes)}</span><span className="hint">stored across both companies</span></div><p className="small muted">Files are stored privately (local disk or S3-compatible object storage, set via <span className="mono">STORAGE_BACKEND</span>). Downloads require authorisation and are audit-logged.</p></> : <Loading />}</Card>
-        <Card title="Email"><p className="small muted" style={{ marginTop: 0 }}>Configure <span className="mono">SMTP_HOST</span>, <span className="mono">SMTP_USER</span>, <span className="mono">SMTP_PASSWORD</span> and <span className="mono">EMAIL_FROM_ADDRESS</span> for any SMTP or transactional provider (SES, Postmark, SendGrid, Mailgun). The worker delivers queued emails with retries.</p></Card>
+        <Card title="Email"><p className="small muted" style={{ marginTop: 0 }}>The sending server (<span className="mono">SMTP_HOST</span>, <span className="mono">SMTP_USER</span>) and sender address (<span className="mono">EMAIL_FROM_ADDRESS</span>) are set in backend/.env; the key itself can be added above. The worker delivers queued emails with retries.</p></Card>
         <Card title="Backups"><p className="small muted" style={{ marginTop: 0 }}>The production compose file runs a nightly PostgreSQL dump with 14-day retention (<span className="mono">deploy/backup.sh</span>). Object storage should have versioning enabled.</p></Card>
         <Card title="Background worker"><p className="small muted" style={{ marginTop: 0 }}>Sends emails, deadline reminders ({`24h`} before) and marks overdue jobs every 30 seconds: <span className="mono">python -m app.worker</span>.</p></Card>
       </div>

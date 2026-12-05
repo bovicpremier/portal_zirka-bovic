@@ -28,6 +28,19 @@ ALL_PERMISSIONS = {
     "announcements.create",
     "growth.manage",           # big pages, daily tasks and targets
     "audit.view",
+    # sales features: company admins have them; anyone else only if an admin grants them
+    "sales.use",               # Prospects page: pipeline, calls, notes, proposals
+    "sales.ai",                # AI helper: find businesses, write outreach, website mockups
+    "sales.email",             # send sales emails from the portal
+    "sales.report",            # receive the weekly sales report
+}
+
+# What a company admin can switch on for each person (Prospects → Access).
+GRANTABLE = {
+    "sales.use": "Prospects",
+    "sales.ai": "AI helper",
+    "sales.email": "Send emails",
+    "sales.report": "Weekly report",
 }
 
 _STAFF = {"jobs.work", "clients.view"}
@@ -71,9 +84,17 @@ STAFF_ROLES = {Role.social_media_manager, Role.video_editor, Role.virtual_assist
 MANAGEMENT_ROLES = {Role.company_admin, Role.manager}
 
 
-def permissions_for(role: Role | None, is_super_admin: bool = False) -> set[str]:
+def clean_features(features) -> list[str]:
+    """Only grantable features; the AI helper and email sending need the Prospects page itself."""
+    out = {f for f in (features or []) if f in GRANTABLE}
+    if out & {"sales.ai", "sales.email"}:
+        out.add("sales.use")
+    return sorted(out)
+
+
+def permissions_for(role: Role | None, is_super_admin: bool = False, features=None) -> set[str]:
     if is_super_admin:
         return set(ALL_PERMISSIONS)
     if role is None:
         return set()
-    return set(ROLE_PERMISSIONS.get(role, set()))
+    return set(ROLE_PERMISSIONS.get(role, set())) | set(clean_features(features))

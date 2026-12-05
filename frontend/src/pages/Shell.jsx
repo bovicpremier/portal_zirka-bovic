@@ -160,7 +160,7 @@ export default function Shell({ admin = false }) {
             {link(`${base}/projects`, "folder", "Projects")}
             {link(`${base}/calendar`, "calendar", "Calendar")}
             {link(`${base}/growth`, "target", "Growth")}
-            {link(`${base}/prospects`, "store", "Prospects")}
+            {can("sales.use") && link(`${base}/prospects`, "store", "Prospects")}
             <div className="nav-label">People</div>
             {link(`${base}/messages`, "chat", "Messages")}
             {link(`${base}/team`, "users", "Team")}

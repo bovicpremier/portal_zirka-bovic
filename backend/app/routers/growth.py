@@ -317,9 +317,10 @@ def today(day: date | None = None, user_id: int | None = None, ctx: CompanyConte
             "goals": [_goal(ctx, g, routines, d) for g in goals],
             "follow_ups": [{"id": p.id, "name": p.name, "category": p.category, "area": p.area, "stage": p.stage, "phone": p.phone,
                             "next_follow_up": p.next_follow_up.isoformat()}
-                           for p in ctx.db.scalars(select(Prospect).where(
+                           for p in (ctx.db.scalars(select(Prospect).where(
                                Prospect.company_id == ctx.company_id, Prospect.owner_id == uid, Prospect.next_follow_up <= d,
-                               Prospect.stage.in_(("found", "contacted", "meeting", "proposal"))).order_by(Prospect.next_follow_up).limit(20))],
+                               Prospect.stage.in_(("found", "contacted", "meeting", "proposal"))).order_by(Prospect.next_follow_up).limit(20))
+                                     if ctx.can("sales.use") else [])],
             "has_any": any(any(u.id == uid for u in r.assignees) for r in routines)}
 
 

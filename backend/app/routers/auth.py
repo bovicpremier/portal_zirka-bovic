@@ -32,7 +32,7 @@ from ..security import (
     verify_password,
     verify_totp,
 )
-from ..services import agreement, audit, avatar, protection, theme
+from ..services import agreement, audit, avatar, integrations, protection, theme
 from ..services.notify import enqueue_email
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -68,7 +68,7 @@ def session_payload(db: Session, user: User) -> dict:
                 continue
             workspaces.append({"company": ser.company(m.company), "role": m.role.value, "role_label": ROLE_LABELS[m.role],
                                "department": {"id": m.department.id, "name": m.department.name} if m.department else None,
-                               "permissions": sorted(permissions_for(m.role)),
+                               "permissions": sorted(permissions_for(m.role, False, m.features)),
                                "protection": protection.effective(user, m, m.company),
                                "agreement_pending": agreement.pending_for(db, m.company, user, m)})
     return {
@@ -198,7 +198,7 @@ def forgot_password(body: ForgotIn, request: Request, db: Session = Depends(get_
     if user and user.is_active:
         raw, hashed = new_opaque_token()
         db.add(PasswordResetToken(user_id=user.id, token_hash=hashed, expires_at=utcnow() + timedelta(hours=1)))
-        link = f"{get_settings().frontend_url}/reset-password?token={raw}"
+        link = f"{integrations.public_url()}/reset-password?token={raw}"
         enqueue_email(db, None, user, "password_reset", {"link": link})
         audit.record(db, "auth.password_reset_requested", actor_id=user.id, ip=_ip(request))
         db.commit()

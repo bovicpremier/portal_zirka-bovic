@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     search_region: str = "United States"  # where Claude looks for prospects
     outreach_postal_address: str = ""  # required in every sales email (US CAN-SPAM law)
     outreach_daily_limit: int = 40  # sales emails per workspace per day, to protect the sending domain
+    outreach_drafts_per_day: int = 15  # emails the AI pre-writes each morning per workspace
+    drafts_start_hour_utc: int = 10  # when the morning drafts start (10 UTC = 5-6am in Atlanta)
+    weekly_report_hour_utc: int = 12  # Monday hour (UTC) the weekly sales report goes out
     ai_searches_per_pass: int = 1  # automatic searches the worker runs per pass (each takes 1-2 minutes)
 
     # Worker

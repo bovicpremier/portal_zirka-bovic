@@ -124,11 +124,13 @@ export function upload(path, form, onProgress) {
 }
 
 // Authenticated download (files are never public).
-export async function download(path, filename, { inline = false } = {}) {
+export async function download(path, filename, { inline = false, body } = {}) {
   let res;
   busy(+1);
   try {
-    res = await fetch(`/api${path}${inline ? "?inline=true" : ""}`, { headers: { Authorization: `Bearer ${tokenStore.get()}` } });
+    const headers = { Authorization: `Bearer ${tokenStore.get()}` };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    res = await fetch(`/api${path}${inline ? "?inline=true" : ""}`, body !== undefined ? { method: "POST", headers, body: JSON.stringify(body) } : { headers });
   } catch {
     emit(NET_EVENT, { ok: false, offline: !navigator.onLine });
     throw new ApiError(0, navigator.onLine ? MESSAGES.unreachable : MESSAGES.offline, { network: true });

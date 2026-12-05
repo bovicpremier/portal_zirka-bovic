@@ -32,6 +32,7 @@ def member(m: Membership) -> dict:
         "role_label": ROLE_LABELS[m.role],
         "department": {"id": m.department.id, "name": m.department.name} if m.department else None,
         "is_active": m.is_active,
+        "features": m.features or [],
         "joined_at": m.created_at,
     }
 

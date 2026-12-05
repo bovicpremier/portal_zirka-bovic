@@ -10,12 +10,13 @@ import json
 import logging
 
 from ..config import get_settings
+from . import integrations
 
 log = logging.getLogger(__name__)
 
 
 def enabled() -> bool:
-    return bool(get_settings().gemini_api_key)
+    return bool(integrations.get("gemini_api_key"))
 
 
 def _error(msg: str) -> Exception:
@@ -30,7 +31,7 @@ def _create(**kw):
     from google import genai
     import httpx
 
-    client = genai.Client(api_key=get_settings().gemini_api_key)
+    client = genai.Client(api_key=integrations.get("gemini_api_key"))
     try:
         it = client.interactions.create(model=get_settings().gemini_model, timeout=240, **kw)
     except httpx.HTTPError:

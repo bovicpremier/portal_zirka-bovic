@@ -1,6 +1,20 @@
 """Prospects: the pipeline, activity log, follow-ups, targets and the Claude helper."""
-from app.models import utcnow
+import pytest
+from sqlalchemy import select as _select
+
+from app.models import Membership, utcnow
 from app.services import ai
+
+SALES = ["sales.ai", "sales.email", "sales.report", "sales.use"]
+
+
+@pytest.fixture(autouse=True)
+def sales_access(world, db):
+    """Most tests here are about the features, so give the people using them access (as an admin would)."""
+    for key in ("z_manager", "z_smm", "z_dev", "b_manager"):
+        m = db.scalar(_select(Membership).where(Membership.user_id == world["users"][key].id))
+        m.features = SALES
+    db.commit()
 
 
 def test_prospect_pipeline_follow_ups_and_targets(client, world, auth):
@@ -219,3 +233,35 @@ def test_sending_sales_emails_and_unsubscribe(client, world, auth, db, monkeypat
     r = client.post(f"{base}/{p['id']}/email", headers=smm, json=mail)
     assert r.status_code == 409 and "asked not to be emailed" in r.json()["detail"]
     assert client.get(f"{base}/{p['id']}", headers=smm).json()["email_opt_out"] is True
+
+
+def test_admin_decides_who_gets_sales_features(client, world, auth, db):
+    zid = world["companies"]["zirka"].id
+    base = f"/api/companies/{zid}/prospects"
+    editor, admin, mgr = auth("z_editor"), auth("z_admin"), auth("z_manager")
+    # without a grant: no Prospects at all, and no follow-ups on My day
+    r = client.get(base, headers=editor)
+    assert r.status_code == 403 and "Ask your admin" in r.json()["detail"]
+    assert client.get(f"/api/companies/{zid}/growth/today", headers=editor).json()["follow_ups"] == []
+    # company admins have everything without a grant
+    assert client.get(base, headers=admin).status_code == 200
+    me = client.get("/api/auth/me", headers=admin).json()
+    ws = next(w for w in me["workspaces"] if w["company"]["id"] == zid)
+    assert {"sales.use", "sales.ai", "sales.email"} <= set(ws["permissions"])
+
+    members = client.get(f"/api/companies/{zid}/members", headers=admin).json()
+    ed = next(m for m in members if m["user"]["id"] == world["users"]["z_editor"].id)
+    url = f"/api/companies/{zid}/members/{ed['membership_id']}/features"
+    # managers can't hand out features; admins can. Sending emails brings the Prospects page with it.
+    assert client.put(url, headers=mgr, json={"features": ["sales.use"]}).status_code == 403
+    r = client.put(url, headers=admin, json={"features": ["sales.email", "not.a.feature"]})
+    assert r.json()["features"] == ["sales.email", "sales.use"]
+    editor = auth("z_editor")
+    p = client.post(base, headers=editor, json={"name": "Inman Park Pilates"})
+    assert p.status_code == 201
+    # but not the AI helper, which wasn't granted
+    r = client.post(f"{base}/{p.json()['id']}/draft", headers=editor, json={"channel": "call"})
+    assert r.status_code == 403 and "AI helper" in r.json()["detail"]
+    # taking it away works straight away
+    client.put(url, headers=admin, json={"features": []})
+    assert client.get(base, headers=editor).status_code == 403

@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import BASE_DIR, get_settings
+from . import integrations
 from ..models import Company, EmailOutbox, utcnow
 
 log = logging.getLogger("portal.mailer")
@@ -42,7 +43,7 @@ def _send_smtp(settings, from_name: str, msg_row: EmailOutbox) -> None:
             server.starttls(context=ssl.create_default_context())
     with server:
         if settings.smtp_user:
-            server.login(settings.smtp_user, settings.smtp_password)
+            server.login(settings.smtp_user, integrations.get("smtp_password"))
         server.send_message(msg)
 
 
