@@ -851,11 +851,7 @@ table.data tbody tr:nth-child(n+8), .list > li:nth-child(n+8) { animation-delay:
 /* sidebar: a soft festive glow at the bottom */
 [data-season="christmas"] .sidebar { background-image: radial-gradient(ellipse 120% 40% at 50% 105%, color-mix(in srgb, var(--xmas-red) 22%, transparent), transparent 70%); }
 
-/* snow toggle */
-.snow-toggle.on { color: var(--xmas-blue); }
-.snow-toggle.on svg { animation: snow-spin 6s linear infinite; }
-@keyframes snow-spin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-season="christmas"] .topbar::after, .snow-toggle.on svg { animation: none; }
+  [data-season="christmas"] .topbar::after { animation: none; }
 }

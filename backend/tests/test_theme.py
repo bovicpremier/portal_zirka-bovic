@@ -9,6 +9,7 @@ def test_season_window():
 
 
 def test_super_admin_controls_theme(client, auth):
+    assert client.get("/api/theme").json() == {"season": None}  # off until the admin switches it on
     assert client.put("/api/admin/theme", headers=auth("z_admin"), json={"mode": "on"}).status_code == 403  # company admins can't
     assert client.put("/api/admin/theme", headers=auth("super"), json={"mode": "party"}).status_code == 422
 

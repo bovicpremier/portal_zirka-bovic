@@ -5,7 +5,6 @@ import { setSignOutReason, useLiveEvents, useSession, WorkspaceCtx } from "../se
 import { ProtectionLayer } from "../protection";
 import { AgreementGate } from "./Agreement";
 import { Avatar, Icon, relTime, useToast } from "../ui";
-import { SnowToggle } from "../season";
 
 function readableInk(hex) {
   const h = (hex || "#000").replace("#", "");
@@ -182,7 +181,6 @@ export default function Shell({ admin = false }) {
             </form>
           ) : <div className="grow" />}
           <div className="grow" />
-          <SnowToggle Icon={Icon} />
           <button className="icon-btn" onClick={toggleTheme} aria-label="Toggle dark mode" title="Toggle theme"><Icon name={theme === "dark" ? "sun" : "moon"} /></button>
           <button className="icon-btn" onClick={() => setNotifOpen(!notifOpen)} aria-label={`Notifications (${unread} unread)`}>
             <Icon name="bell" />{unread > 0 && <span className="dot">{unread > 99 ? "99+" : unread}</span>}

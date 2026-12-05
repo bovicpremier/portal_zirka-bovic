@@ -1,11 +1,10 @@
 // Seasonal (Christmas) theme: gentle snowfall, string lights along the top bar,
 // a festive greeting and a Santa hat. Switched on by the super administrator
-// (Auto = 1 Dec – 6 Jan). Each person can turn the snow off for themselves.
+// only; it is off until they switch it on (Auto = 1 Dec – 6 Jan).
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 // ---- tiny shared store -------------------------------------------------------
 let season = null;
-let snowOn = (() => { try { return localStorage.getItem("portal.snow") !== "off"; } catch { return true; } })();
 const listeners = new Set();
 const emit = () => listeners.forEach((l) => l());
 const subscribe = (l) => { listeners.add(l); return () => listeners.delete(l); };
@@ -26,12 +25,6 @@ async function fetchSeason() {
 }
 
 export const useSeason = () => useSyncExternalStore(subscribe, () => season);
-export const useSnow = () => useSyncExternalStore(subscribe, () => snowOn);
-export function setSnow(on) {
-  snowOn = on;
-  try { localStorage.setItem("portal.snow", on ? "on" : "off"); } catch { /* private mode */ }
-  emit();
-}
 /** Called after the super admin changes the setting, so the change shows at once. */
 export const refreshSeason = fetchSeason;
 
@@ -99,7 +92,6 @@ function Snowfall() {
 /** Mounted once at the root. Fetches the season and draws the snow. */
 export function Seasonal() {
   const s = useSeason();
-  const snow = useSnow();
   const [reduced, setReduced] = useState(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   useEffect(() => {
     fetchSeason();
@@ -111,21 +103,8 @@ export function Seasonal() {
     mq?.addEventListener?.("change", onMq);
     return () => { clearInterval(t); window.removeEventListener("focus", onFocus); mq?.removeEventListener?.("change", onMq); };
   }, []);
-  if (s !== "christmas" || !snow || reduced) return null;
+  if (s !== "christmas" || reduced) return null;
   return <Snowfall />;
-}
-
-/** Top-bar button to turn the snow on/off for this person. */
-export function SnowToggle({ Icon }) {
-  const s = useSeason();
-  const snow = useSnow();
-  if (s !== "christmas") return null;
-  return (
-    <button className={`icon-btn snow-toggle ${snow ? "on" : ""}`} onClick={() => setSnow(!snow)}
-      aria-pressed={snow} aria-label={snow ? "Turn off snow" : "Turn on snow"} title={snow ? "Turn off snow" : "Let it snow"}>
-      <Icon name="snowflake" />
-    </button>
-  );
 }
 
 /** Small festive badge, e.g. in the worker banner. */

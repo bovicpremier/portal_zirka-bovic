@@ -1,4 +1,6 @@
-"""Seasonal theme. mode: "auto" (on 1 Dec – 6 Jan), "on" or "off"."""
+"""Seasonal theme, controlled only by the super administrator.
+
+mode: "off" (default, until the admin switches it on), "on", or "auto" (on 1 Dec – 6 Jan)."""
 from __future__ import annotations
 
 from datetime import date
@@ -14,7 +16,7 @@ MODES = ("auto", "on", "off")
 def get_mode(db: Session) -> str:
     row = db.get(AppSetting, KEY)
     mode = (row.value or {}).get("mode") if row else None
-    return mode if mode in MODES else "auto"
+    return mode if mode in MODES else "off"
 
 
 def in_season(today: date | None = None) -> bool:

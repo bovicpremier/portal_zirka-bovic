@@ -266,7 +266,7 @@ function Emails() {
   );
 }
 
-const THEME_MODES = [{ value: "auto", label: "Auto" }, { value: "on", label: "On" }, { value: "off", label: "Off" }];
+const THEME_MODES = [{ value: "off", label: "Off" }, { value: "on", label: "On" }, { value: "auto", label: "Auto" }];
 function SeasonalTheme() {
   const { data, setData } = useAsync(() => api("/admin/theme"), []);
   const [run, busy] = useAction();
@@ -275,14 +275,13 @@ function SeasonalTheme() {
     if (r) { setData(r); refreshSeason(); }
   };
   return (
-    <Card title="Christmas theme" sub="Snowfall, twinkling lights and festive greetings for everyone on both portals." style={{ marginBottom: 16 }}
+    <Card title="Christmas theme" sub="Snowfall, twinkling lights and festive greetings for everyone on both portals. Only you can switch it." style={{ marginBottom: 16 }}
       actions={data && <div style={{ opacity: busy ? 0.6 : 1 }}><Segmented options={THEME_MODES} value={data.mode} onChange={save} /></div>}>
       {!data ? <Loading rows={1} /> : (
         <div className="row" style={{ gap: 10 }}>
           <span className={`pill ${data.season ? "ok" : ""}`}>{data.season ? "Showing now" : "Not showing"}</span>
           <span className="small muted">
-            {data.mode === "auto" ? "Auto shows it from 1 December to 6 January." : data.mode === "on" ? "Always on until you change it." : "Off for everyone."}
-            {" "}People can still switch the snow off for themselves with the snowflake button in the top bar.
+            {data.mode === "auto" ? "Shows automatically from 1 December to 6 January each year." : data.mode === "on" ? "On for everyone until you switch it off." : "Off for everyone. Choose On to switch it on now, or Auto to have it appear every December."}
           </span>
         </div>
       )}
