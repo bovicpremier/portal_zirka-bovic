@@ -271,7 +271,7 @@ def summary(day: date | None = None, ctx: CompanyContext = Depends(get_company_c
         "ai": ai.enabled(),
         "market": get_settings().search_region,
         "email": {
-            "live": bool(get_settings().smtp_host), "address": bool(get_settings().outreach_postal_address.strip()),
+            "live": _mail_live(), "address": bool(get_settings().outreach_postal_address.strip()),
             "sent_today": _sent_today(ctx), "limit": get_settings().outreach_daily_limit,
         },
         "auto_searches": ctx.db.scalar(select(func.count()).where(LeadSearch.company_id == ctx.company_id, LeadSearch.is_active.is_(True))),
@@ -425,6 +425,12 @@ def log_activity(prospect_id: int, body: ActivityIn, ctx: CompanyContext = Depen
 
 
 # ------------------------------------------------------------------ sending sales emails
+def _mail_live() -> bool:
+    """Real sending is set up (not just written to data/mail): an SMTP server, and its password if it needs one."""
+    st = get_settings()
+    return bool(st.smtp_host and (not st.smtp_user or st.smtp_password))
+
+
 def _sent_today(ctx: CompanyContext) -> int:
     start = datetime.combine(_today(), datetime.min.time())
     return ctx.db.scalar(select(func.count()).where(EmailOutbox.company_id == ctx.company_id, EmailOutbox.unsubscribe_url.is_not(None),
@@ -445,6 +451,9 @@ def send_email(prospect_id: int, body: EmailIn, ctx: CompanyContext = Depends(ge
     if not address:
         raise HTTPException(400, "Sales emails need your business mailing address (US law). An admin needs to add "
                                  "OUTREACH_POSTAL_ADDRESS to backend/.env and restart the server.")
+    if _mail_live() and any(h in st.frontend_url for h in ("localhost", "127.0.0.1")):
+        raise HTTPException(400, "The unsubscribe link in sales emails must open from anywhere. An admin needs to set "
+                                 "FRONTEND_URL in backend/.env to the portal's public address and restart the server.")
     if _sent_today(ctx) >= st.outreach_daily_limit:
         raise HTTPException(400, f"That's {st.outreach_daily_limit} sales emails today, the daily limit that keeps your "
                                  "emails out of spam folders. Call or DM the rest, or send tomorrow.")
@@ -468,7 +477,7 @@ def send_email(prospect_id: int, body: EmailIn, ctx: CompanyContext = Depends(ge
     p.next_follow_up = _today() + timedelta(days=body.follow_up_days) if body.follow_up_days else None
     audit.record_ctx(ctx, "prospect.email", "prospect", p.id, f"Sales email to {p.name}: {body.subject.strip()}")
     ctx.db.commit()
-    return {**get_prospect(prospect_id, ctx), "mail_live": bool(st.smtp_host)}
+    return {**get_prospect(prospect_id, ctx), "mail_live": _mail_live()}
 
 
 def _page(title: str, text: str, form: str = "") -> HTMLResponse:

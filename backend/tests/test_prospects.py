@@ -196,6 +196,14 @@ def test_sending_sales_emails_and_unsubscribe(client, world, auth, db, monkeypat
     assert "<script" not in row.html
     # once a day per business
     assert client.post(f"{base}/{p['id']}/email", headers=smm, json=mail).status_code == 409
+    # with real sending switched on, a localhost unsubscribe link is refused
+    st = get_settings()
+    monkeypatch.setattr(st, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(st, "smtp_user", "")
+    monkeypatch.setattr(st, "frontend_url", "http://localhost:5173")
+    p2 = client.post(base, headers=smm, json={"name": "Grant Park Florist", "email": "hi@grantparkflorist.com"}).json()
+    assert "FRONTEND_URL" in client.post(f"{base}/{p2['id']}/email", headers=smm, json=mail).json()["detail"]
+    monkeypatch.setattr(st, "smtp_host", "")
     s = client.get(f"{base}/summary", headers=smm).json()
     assert s["email"]["sent_today"] == 1 and s["email"]["address"] is True
 
