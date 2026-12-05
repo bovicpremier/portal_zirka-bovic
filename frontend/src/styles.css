@@ -581,3 +581,12 @@ body.protect-nocopy img, body.protect-nocopy video { -webkit-user-drag: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* ---- password show/hide ---- */
+.pw-wrap { position: relative; display: block; }
+.pw-wrap .input { width: 100%; padding-right: 42px; }
+.pw-toggle { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; display: grid; place-items: center;
+  border: 0; border-radius: 8px; background: transparent; color: var(--text-3); cursor: pointer; transition: color .15s, background .15s; }
+.pw-toggle:hover { color: var(--text); background: var(--surface-sunken); }
+.pw-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pw-wrap .input::-ms-reveal, .pw-wrap .input::-ms-clear { display: none; }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, tokenStore } from "../api";
 import { useSession, useWorkspace } from "../session";
-import { Card, Field, Icon, Loading, Modal, PageHead, Tabs, useAction, useAsync } from "../ui";
+import { Card, Field, Icon, Loading, Modal, PageHead, PasswordInput, Tabs, useAction, useAsync } from "../ui";
 import { WsMark } from "./Shell";
 import { AgreementSettings } from "./Agreement";
 
@@ -62,9 +62,9 @@ function Security() {
     <div className="grid g-2" style={{ alignItems: "start" }}>
       <Card title="Change password">
         <form className="stack" onSubmit={changePw}>
-          <Field label="Current password"><input type="password" className="input" autoComplete="current-password" value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} /></Field>
-          <Field label="New password" help="At least 10 characters with upper and lower case letters and a number."><input type="password" className="input" autoComplete="new-password" value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} /></Field>
-          <Field label="Confirm new password"><input type="password" className="input" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} /></Field>
+          <Field label="Current password"><PasswordInput autoComplete="current-password" value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} /></Field>
+          <Field label="New password" help="At least 10 characters with upper and lower case letters and a number."><PasswordInput autoComplete="new-password" value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} /></Field>
+          <Field label="Confirm new password"><PasswordInput autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} /></Field>
           <div><button className="btn primary" disabled={busy}>Update password</button></div>
         </form>
       </Card>

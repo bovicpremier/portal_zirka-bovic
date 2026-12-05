@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { takeSignOutReason, useSession } from "../session";
-import { Field } from "../ui";
+import { Field, PasswordInput } from "../ui";
 
 function Layout({ children }) {
   return (
@@ -73,7 +73,7 @@ export function Login() {
         ) : (
           <>
             <Field label="Email"><input className="input" type="email" autoComplete="email" autoFocus required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
-            <Field label="Password"><input className="input" type="password" autoComplete="current-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
+            <Field label="Password"><PasswordInput autoComplete="current-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
             <div className="spread">
               <label className="check"><input type="checkbox" checked={form.remember} onChange={(e) => setForm({ ...form, remember: e.target.checked })} />Keep me signed in</label>
               <Link to="/forgot-password" className="small" style={{ color: "var(--info)" }}>Forgot password?</Link>
@@ -131,8 +131,8 @@ export function ResetPassword() {
         {err && <div className="alert">{err}</div>}
         {ok ? <div className="alert ok">Password updated. Redirecting to sign in…</div> : (
           <>
-            <Field label="New password" help={PW_HELP}><input className="input" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
-            <Field label="Confirm password"><input className="input" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></Field>
+            <Field label="New password" help={PW_HELP}><PasswordInput autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
+            <Field label="Confirm password"><PasswordInput autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></Field>
             <button className="btn primary block">Update password</button>
           </>
         )}
@@ -175,13 +175,13 @@ export function AcceptInvite() {
         {info && (info.existing_account ? (
           <>
             <div className="alert info">You already have an account. Enter your password to add this workspace.</div>
-            <Field label="Password"><input className="input" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
+            <Field label="Password"><PasswordInput value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
           </>
         ) : (
           <>
             <Field label="Full name"><input className="input" required value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></Field>
-            <Field label="Create password" help={PW_HELP}><input className="input" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
-            <Field label="Confirm password"><input className="input" type="password" autoComplete="new-password" value={form.password2} onChange={(e) => setForm({ ...form, password2: e.target.value })} /></Field>
+            <Field label="Create password" help={PW_HELP}><PasswordInput autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
+            <Field label="Confirm password"><PasswordInput autoComplete="new-password" value={form.password2} onChange={(e) => setForm({ ...form, password2: e.target.value })} /></Field>
           </>
         ))}
         {info && <button className="btn primary block">Accept invitation</button>}

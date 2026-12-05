@@ -40,7 +40,23 @@ const P = {
   report: "M9 17v-6M13 17V7M17 17v-3M3 3h18v18H3z",
   lock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4M12 15v2",
   ban: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6l12.8 12.8",
+  eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  eyeOff: "M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.9 3.8M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18",
 };
+
+/** Password field with a show/hide (eye) toggle. Accepts the same props as <input>. */
+export function PasswordInput({ className = "", ...props }) {
+  const [show, setShow] = useState(false);
+  return (
+    <span className="pw-wrap">
+      <input {...props} className={`input ${className}`} type={show ? "text" : "password"} />
+      <button type="button" className="pw-toggle" onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.preventDefault(); setShow((s) => !s); }}
+        aria-label={show ? "Hide password" : "Show password"} aria-pressed={show} title={show ? "Hide password" : "Show password"}>
+        <Icon name={show ? "eyeOff" : "eye"} size={18} />
+      </button>
+    </span>
+  );
+}
 
 export function Icon({ name, size, ...rest }) {
   return (
