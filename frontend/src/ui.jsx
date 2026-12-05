@@ -278,7 +278,7 @@ export function Segmented({ options, value, onChange }) {
     </div>
   );
 }
-export function Modal({ title, onClose, children, footer, wide }) {
+export function Modal({ title, onClose, children, footer, wide, icon, sub, className = "" }) {
   useEffect(() => {
     const k = (e) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
@@ -286,8 +286,12 @@ export function Modal({ title, onClose, children, footer, wide }) {
   }, [onClose]);
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
-        <div className="modal-head"><h2>{title}</h2><button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button></div>
+      <div className={`modal ${wide ? "wide" : ""} ${className}`} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="modal-head">
+          {icon ? (
+            <div className="modal-title"><span className="modal-icon"><Icon name={icon} size={20} /></span><div><h2>{title}</h2>{sub && <p>{sub}</p>}</div></div>
+          ) : <h2>{title}</h2>}
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button></div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
