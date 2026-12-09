@@ -5,9 +5,12 @@ Without SMTP configured (development), messages are written to
 """
 from __future__ import annotations
 
+import json
 import logging
 import smtplib
 import ssl
+import urllib.error
+import urllib.request
 from datetime import timedelta
 from email.message import EmailMessage
 from email.utils import formataddr
@@ -47,6 +50,42 @@ def _send_smtp(settings, from_name: str, msg_row: EmailOutbox) -> None:
         server.send_message(msg)
 
 
+def _send_resend(settings, from_name: str, msg_row: EmailOutbox) -> None:
+    api_key = integrations.get("smtp_password")
+    payload: dict = {
+        "from": formataddr((from_name, settings.email_from_address)),
+        "to": [msg_row.to_email],
+        "subject": msg_row.subject,
+        "html": msg_row.html,
+    }
+    if msg_row.text:
+        payload["text"] = msg_row.text
+    if msg_row.reply_to:
+        payload["reply_to"] = msg_row.reply_to
+    if msg_row.unsubscribe_url:
+        payload["headers"] = {
+            "List-Unsubscribe": f"<{msg_row.unsubscribe_url}>",
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        }
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "WorkforcePortal/1.0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            if resp.status >= 300:
+                raise RuntimeError(f"Resend HTTP {resp.status}")
+    except urllib.error.HTTPError as err:
+        body = err.read().decode("utf-8", errors="replace")[:500]
+        raise RuntimeError(f"Resend HTTP {err.code}: {body}") from err
+
+
 def deliver_pending(db: Session, limit: int = 50) -> int:
     settings = get_settings()
     rows = db.scalars(
@@ -61,7 +100,10 @@ def deliver_pending(db: Session, limit: int = 50) -> int:
         from_name = (company.email_from_name or company.name) if company else settings.app_name
         try:
             if settings.smtp_host:
-                _send_smtp(settings, from_name, row)
+                if settings.smtp_host.lower() in {"smtp.resend.com", "api.resend.com", "resend"} or integrations.get("smtp_password").startswith("re_"):
+                    _send_resend(settings, from_name, row)
+                else:
+                    _send_smtp(settings, from_name, row)
                 row.status = "sent"
             else:
                 out = BASE_DIR / "data" / "mail"
