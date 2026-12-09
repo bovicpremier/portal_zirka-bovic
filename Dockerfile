@@ -6,6 +6,7 @@ RUN npm ci
 COPY frontend/ ./
 RUN node node_modules/vite/bin/vite.js build
 
+
 # ---- API + worker image
 FROM python:3.13-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
@@ -17,4 +18,4 @@ COPY --from=web /web/dist /app/frontend/dist
 RUN useradd --create-home portal && mkdir -p /app/backend/data && chown -R portal /app/backend/data
 USER portal
 EXPOSE 8000
-CMD ["sh", "-c", "alembic upgrade head && python -m app.bootstrap && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips=*"]
+CMD ["sh", "-c", "alembic upgrade head && python -m app.bootstrap && { python -m app.worker & exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips=*; }"]
